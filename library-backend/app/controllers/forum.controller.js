@@ -15,6 +15,7 @@ const getPendingModeration = asyncHandler(async (req, res) => {
   return ok(res, result.items, { ...result.meta, pendingTotal: result.pendingTotal });
 });
 const reviewPendingModeration = asyncHandler(async (req, res) => ok(res, await forumService.reviewPendingContent(req.params.targetType, req.params.id, req.user, req.body.decision, req.body.reason)));
+const rejectAllHighRiskModeration = asyncHandler(async (req, res) => ok(res, await forumService.rejectAllHighRiskPending(req.user)));
 const updateReportStatus = asyncHandler(async (req, res) => ok(res, await forumService.updateReportStatus(req.params.id, req.user, req.body.status)));
 const pinThread = asyncHandler(async (req, res) => ok(res, await forumService.setThreadPinned(req.params.id, req.user, req.body.pinned)));
 const lockThread = asyncHandler(async (req, res) => ok(res, await forumService.setThreadLocked(req.params.id, req.user, req.body.locked)));
@@ -46,7 +47,7 @@ const togglePostLike = asyncHandler(async (req, res) => ok(res, await forumServi
 
 module.exports = {
   listCategories, createCategory, updateCategory, deleteCategory,
-  createReport, getAdminReports, getPendingModeration, reviewPendingModeration, updateReportStatus, pinThread, lockThread, hideThread, hidePost, deletePostAsAdmin,
+  createReport, getAdminReports, getPendingModeration, reviewPendingModeration, rejectAllHighRiskModeration, updateReportStatus, pinThread, lockThread, hideThread, hidePost, deletePostAsAdmin,
   listThreads, listMyThreads, getMyThread, getThread, createThread, updateThread, deleteThread,
   listPosts, createPost, updatePost, deletePost, toggleThreadLike, togglePostLike,
 };

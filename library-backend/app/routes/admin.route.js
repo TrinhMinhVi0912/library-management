@@ -107,6 +107,7 @@ router.patch('/forum/categories/:id', validate({ params: forumIdParamSchema, bod
 router.delete('/forum/categories/:id', validate(forumIdParamSchema, 'params'), forumController.deleteCategory);
 router.get('/forum/reports', validate(adminReportsQuerySchema, 'query'), forumController.getAdminReports);
 router.get('/forum/moderation', validate(forumModerationQuerySchema, 'query'), forumController.getPendingModeration);
+router.post('/forum/moderation/reject-high-risk', forumController.rejectAllHighRiskModeration);
 router.patch('/forum/moderation/:targetType/:id', validate({ params: Joi.object({ targetType: Joi.string().valid('thread', 'post').required(), id: forumIdParamSchema.extract('id') }), body: forumModerationDecisionSchema }), forumController.reviewPendingModeration);
 router.patch('/forum/reports/:id', validate({ params: forumIdParamSchema, body: reportStatusSchema }), forumController.updateReportStatus);
 router.patch('/forum/threads/:id/pin', validate({ params: forumIdParamSchema, body: pinStateSchema }), forumController.pinThread);

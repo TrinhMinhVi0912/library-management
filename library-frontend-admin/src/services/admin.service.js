@@ -287,6 +287,11 @@ export async function reviewAdminForumContent(targetType, id, decision, reason =
   return response.data?.data || null;
 }
 
+export async function rejectAdminForumHighRiskContent() {
+  const response = await api.post('/admin/forum/moderation/reject-high-risk');
+  return response.data?.data || null;
+}
+
 export async function updateAdminForumReportStatus(id, status) {
   const response = await api.patch(`/admin/forum/reports/${id}`, { status });
   return response.data?.data || null;

@@ -6,6 +6,7 @@ const { parsePagination, buildPaginationMeta } = require('../utils/pagination.ut
 const notifyService = require('./notify.service');
 const auditService = require('./audit.service');
 const forumModerationService = require('./forum-moderation.service');
+const config = require('../config');
 
 const htmlOptions = {
   allowedTags: ['p', 'br', 'strong', 'b', 'em', 'i', 'u', 'ul', 'ol', 'li', 'blockquote', 'code', 'pre', 'a'],
@@ -382,7 +383,16 @@ async function listPendingModeration(query = {}) {
     ...posts.filter((item) => item.thread?.status === 'active').map((item) => ({ ...item, targetType: 'post' })),
   ].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
   const visibleTotal = items.length;
-  return { items: items.slice(skip, skip + limit), meta: buildPaginationMeta(visibleTotal, page, limit), pendingTotal: threadCount + postCount };
+  const highRiskTotal = items.filter((item) => (
+    item.moderation?.model && Number.isFinite(item.moderation?.score) && item.moderation.score >= config.forumModeration.threshold
+  )).length;
+  return {
+    items: items.slice(skip, skip + limit),
+    meta: buildPaginationMeta(visibleTotal, page, limit),
+    pendingTotal: threadCount + postCount,
+    highRiskTotal,
+    reviewThreshold: config.forumModeration.threshold,
+  };
 }
 
 async function reviewPendingContent(targetType, targetId, actor, decision, reason = '') {
@@ -405,6 +415,40 @@ async function reviewPendingContent(targetType, targetId, actor, decision, reaso
     link: targetType === 'thread' ? (approved ? `/forum/t/${record.slug}` : '/forum/my') : (postThread?.slug ? `/forum/t/${postThread.slug}` : '/forum/my'),
   });
   return record;
+}
+
+async function rejectAllHighRiskPending(actor) {
+  const threshold = config.forumModeration.threshold;
+  const filter = {
+    status: 'pending',
+    'moderation.score': { $gte: threshold },
+    'moderation.model': { $exists: true, $nin: ['', null] },
+  };
+  const [threads, posts] = await Promise.all([
+    ForumThread.find(filter).select('_id').lean(),
+    ForumPost.find(filter).populate('thread', 'status').select('_id thread').lean(),
+  ]);
+  const eligible = [
+    ...threads.map((record) => ({ targetType: 'thread', id: record._id })),
+    ...posts.filter((record) => record.thread?.status === 'active').map((record) => ({ targetType: 'post', id: record._id })),
+  ];
+  const failures = [];
+  let rejected = 0;
+  for (const item of eligible) {
+    try {
+      await reviewPendingContent(
+        item.targetType,
+        item.id,
+        actor,
+        'reject',
+        `Từ chối hàng loạt: điểm rủi ro AI đạt ngưỡng ${threshold}.`
+      );
+      rejected += 1;
+    } catch (_error) {
+      failures.push({ targetType: item.targetType, id: String(item.id) });
+    }
+  }
+  return { matched: eligible.length, rejected, failed: failures.length, failures, threshold };
 }
 
 async function markPostHidden(post, actor, action) {
@@ -489,6 +533,7 @@ module.exports = {
   deletePostAsStaff,
   listPendingModeration,
   reviewPendingContent,
+  rejectAllHighRiskPending,
   toggleThreadLike,
   togglePostLike,
 };

@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue';
 import Swal from 'sweetalert2';
 import { useToast } from 'vue-toastification';
-import { getAdminForumModeration, reviewAdminForumContent } from '@/services/admin.service';
+import { getAdminForumModeration, rejectAdminForumHighRiskContent, reviewAdminForumContent } from '@/services/admin.service';
 
 const toast = useToast();
 const items = ref([]);
@@ -11,7 +11,10 @@ const error = ref(false);
 const page = ref(1);
 const totalPages = ref(1);
 const total = ref(0);
+const highRiskTotal = ref(0);
+const reviewThreshold = ref(0.7);
 const busyId = ref('');
+const rejectingHighRisk = ref(false);
 
 function authorName(author) {
   return [author?.firstName, author?.lastName].filter(Boolean).join(' ') || author?.code || 'Độc giả';
@@ -29,11 +32,43 @@ async function loadItems() {
     items.value = response.data || [];
     total.value = response.meta?.total || 0;
     totalPages.value = Math.max(1, response.meta?.totalPages || 1);
+    highRiskTotal.value = Number(response.meta?.highRiskTotal) || 0;
+    reviewThreshold.value = Number(response.meta?.reviewThreshold) || 0.7;
   } catch (requestError) {
     error.value = true;
     toast.error(requestError.response?.data?.message || 'Không tải được hàng chờ kiểm duyệt.');
   } finally {
     loading.value = false;
+  }
+}
+
+async function rejectAllHighRisk() {
+  if (!highRiskTotal.value || rejectingHighRisk.value) return;
+  const confirmation = await Swal.fire({
+    title: `Từ chối ${highRiskTotal.value} bài có điểm Toxic cao?`,
+    text: `Chỉ nội dung đang chờ có điểm Toxic từ ${(reviewThreshold.value * 100).toFixed(0)}% trở lên mới bị từ chối. Bài không có điểm Toxic sẽ được giữ nguyên.`,
+    icon: 'warning',
+    showCancelButton: true,
+    confirmButtonText: 'Từ chối tất cả bài rủi ro cao',
+    cancelButtonText: 'Quay lại',
+    confirmButtonColor: '#dc3545',
+  });
+  if (!confirmation.isConfirmed) return;
+
+  rejectingHighRisk.value = true;
+  try {
+    const result = await rejectAdminForumHighRiskContent();
+    if (result.failed) {
+      toast.warning(`Đã từ chối ${result.rejected}/${result.matched} bài; ${result.failed} bài chưa xử lý được.`);
+    } else {
+      toast.success(`Đã từ chối ${result.rejected} bài có điểm Toxic cao.`);
+    }
+    page.value = 1;
+    await loadItems();
+  } catch (requestError) {
+    toast.error(requestError.response?.data?.message || 'Không thể từ chối hàng loạt bài rủi ro cao.');
+  } finally {
+    rejectingHighRisk.value = false;
   }
 }
 
@@ -93,12 +128,19 @@ onMounted(loadItems);
         <h1>Duyệt bài diễn đàn</h1>
         <p class="subheading">Bài đăng của độc giả được AI sàng lọc và chờ nhân viên quyết định trước khi công khai.</p>
       </div>
-      <button class="btn btn-outline-primary" type="button" :disabled="loading" @click="loadItems">
-        <i class="bi bi-arrow-clockwise me-1" aria-hidden="true" />Làm mới
-      </button>
+      <div class="header-actions">
+        <button class="btn btn-outline-danger" type="button" :disabled="loading || rejectingHighRisk || highRiskTotal === 0" @click="rejectAllHighRisk">
+          <span v-if="rejectingHighRisk" class="spinner-border spinner-border-sm me-1" />
+          <i v-else class="bi bi-shield-x me-1" aria-hidden="true" />
+          Từ chối tất cả bài rủi ro cao ({{ highRiskTotal }})
+        </button>
+        <button class="btn btn-outline-primary" type="button" :disabled="loading || rejectingHighRisk" @click="loadItems">
+          <i class="bi bi-arrow-clockwise me-1" aria-hidden="true" />Làm mới
+        </button>
+      </div>
     </header>
 
-    <div class="queue-summary"><i class="bi bi-hourglass-split" aria-hidden="true" /> {{ total }} nội dung đang chờ xem xét</div>
+      <div class="queue-summary"><i class="bi bi-hourglass-split" aria-hidden="true" /> {{ total }} nội dung đang chờ xem xét <span class="summary-risk">{{ highRiskTotal }} bài có điểm Toxic từ {{ (reviewThreshold * 100).toFixed(0) }}% trở lên</span></div>
 
     <section v-if="loading" class="state-card" aria-live="polite">
       <span class="spinner-border spinner-border-sm text-primary me-2" />Đang tải nội dung…
@@ -112,7 +154,12 @@ onMounted(loadItems);
       <span>Hiện không có bài đăng nào cần duyệt.</span>
     </section>
     <section v-else class="moderation-list" aria-label="Nội dung chờ kiểm duyệt">
-      <article v-for="item in items" :key="`${item.targetType}-${item._id}`" class="moderation-card">
+      <article
+        v-for="item in items"
+        :key="`${item.targetType}-${item._id}`"
+        class="moderation-card"
+        :class="{ 'is-high-risk': Number.isFinite(item.moderation?.score) && item.moderation.score >= reviewThreshold }"
+      >
         <header class="card-meta">
           <span class="type-chip"><i class="bi" :class="item.targetType === 'thread' ? 'bi-chat-square-text' : 'bi-reply'" aria-hidden="true" />{{ item.targetType === 'thread' ? 'Chủ đề mới' : 'Phản hồi' }}</span>
           <span>{{ authorName(item.author) }} · {{ formatDate(item.createdAt) }}</span>
@@ -122,7 +169,11 @@ onMounted(loadItems);
         <p class="content-preview">{{ plainText(item.content) }}</p>
         <footer class="card-footer">
           <div class="risk-info">
-            <span v-if="Number.isFinite(item.moderation?.score)" class="score-chip">Điểm AI: {{ (item.moderation.score * 100).toFixed(1) }}%</span>
+            <span
+              v-if="Number.isFinite(item.moderation?.score)"
+              class="score-chip"
+              :class="{ 'score-chip-high': item.moderation.score >= reviewThreshold }"
+            >Điểm Toxic: {{ (item.moderation.score * 100).toFixed(1) }}%<span v-if="item.moderation.score >= reviewThreshold" class="risk-label">Rủi ro cao</span></span>
             <span>{{ item.moderation?.reason || 'Được chuyển đến hàng chờ kiểm tra thủ công' }}</span>
           </div>
           <div class="actions">
@@ -145,16 +196,19 @@ onMounted(loadItems);
 <style scoped>
 .forum-moderation-page { display: grid; gap: 1rem; color: #153451; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.header-actions { display: flex; align-items: center; justify-content: flex-end; gap: .55rem; flex-wrap: wrap; }
 .page-heading h1 { margin: 0; font-size: 1.55rem; font-weight: 750; }
 .eyebrow { margin: 0 0 .25rem; color: #4778a5; font-size: .72rem; font-weight: 700; letter-spacing: .08em; }
 .subheading { margin: .3rem 0 0; color: #65809a; font-size: .9rem; }
 .queue-summary,.state-card,.moderation-card { border: 1px solid #d8e5f1; border-radius: .8rem; background: #fff; }
 .queue-summary { padding: .8rem 1rem; color: #245b88; font-weight: 650; }
+.summary-risk { margin-left: .6rem; color: #9a5b08; font-size: .82rem; font-weight: 550; }
 .state-card { display: flex; min-height: 180px; align-items: center; justify-content: center; padding: 2rem; color: #647b91; }
 .empty-state { flex-direction: column; gap: .45rem; }
 .empty-state i { color: #1398a8; font-size: 2rem; }
 .moderation-list { display: grid; gap: .85rem; }
 .moderation-card { padding: 1.1rem 1.2rem; box-shadow: 0 3px 12px rgb(17 55 88 / 5%); }
+.moderation-card.is-high-risk { border-bottom: 3px solid #dc3545; border-left: 4px solid #dc3545; background: linear-gradient(100deg, #fffafa 0%, #fff 34%); box-shadow: 0 5px 16px rgb(220 53 69 / 10%); }
 .card-meta,.card-footer,.actions,.risk-info { display: flex; align-items: center; justify-content: space-between; gap: .65rem; }
 .card-meta { flex-wrap: wrap; color: #70849a; font-size: .8rem; }
 .type-chip,.score-chip { border-radius: 999px; background: #eaf5ff; color: #17649b; padding: .27rem .58rem; font-weight: 650; }
@@ -163,8 +217,10 @@ onMounted(loadItems);
 .content-preview { margin: .6rem 0 1rem; color: #344f69; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .card-footer { align-items: flex-end; border-top: 1px solid #e8eef4; padding-top: .8rem; }
 .risk-info { justify-content: flex-start; flex-wrap: wrap; color: #71869a; font-size: .77rem; }
-.score-chip { background: #fff5df; color: #8b5c00; }
+.score-chip { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .4rem; background: #fff5df; color: #8b5c00; }
+.score-chip-high { background: #fee2e2; color: #b42332; }
+.risk-label { border-radius: 999px; background: #dc3545; color: #fff; padding: .08rem .4rem; font-size: .68rem; font-weight: 700; }
 .actions { flex-shrink: 0; }
 .pager { display: flex; justify-content: center; align-items: center; gap: 1rem; padding: .5rem; }
-@media (max-width: 650px) { .page-heading,.card-footer { align-items: stretch; flex-direction: column; }.actions { justify-content: flex-end; } }
+@media (max-width: 650px) { .page-heading,.card-footer { align-items: stretch; flex-direction: column; }.header-actions { justify-content: flex-start; }.actions { justify-content: flex-end; } }
 </style>
