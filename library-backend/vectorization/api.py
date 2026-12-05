@@ -20,12 +20,21 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 load_dotenv(BACKEND_DIR / ".env")
 MODEL_NAME = os.getenv("EMBEDDING_MODEL", "dangvantuan/vietnamese-embedding").strip()
 COLLECTION_NAME = os.getenv("QDRANT_COLLECTION", "library_books_v1").strip()
+KNOWLEDGE_COLLECTION_NAME = os.getenv("QDRANT_KNOWLEDGE_COLLECTION", "library_chat_knowledge_v1").strip()
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333").strip()
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", "").strip() or None
 SERVICE_API_KEY = os.getenv("EMBEDDING_SERVICE_API_KEY", "").strip()
 SCORE_THRESHOLD = float(os.getenv("EMBEDDING_SCORE_THRESHOLD", "0.2"))
 
 runtime: dict[str, Any] = {}
+
+
+def get_effective_model_limit(model: SentenceTransformer) -> int:
+    transformer = model[0]
+    model_config = getattr(getattr(transformer, "auto_model", None), "config", None)
+    max_positions = getattr(model_config, "max_position_embeddings", model.max_seq_length)
+    padding_token_id = getattr(model_config, "pad_token_id", 0) or 0
+    return max(2, min(model.max_seq_length, int(max_positions) - int(padding_token_id) - 1))
 
 
 class SearchRequest(BaseModel):
@@ -43,9 +52,18 @@ class RecommendationRequest(BaseModel):
     limit: int = Field(default=12, ge=1, le=30)
 
 
+class KnowledgeSearchRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=2000)
+    audience: str = Field(pattern=r"^(guest|reader|staff|admin)$")
+    limit: int = Field(default=5, ge=1, le=8)
+    score_threshold: float = Field(default=0.3, ge=0, le=1)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    runtime["model"] = SentenceTransformer(MODEL_NAME)
+    model = SentenceTransformer(MODEL_NAME)
+    model.max_seq_length = get_effective_model_limit(model)
+    runtime["model"] = model
     runtime["qdrant"] = QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY, timeout=30)
     yield
     runtime["qdrant"].close()
@@ -61,7 +79,12 @@ def verify_service_key(value: str | None) -> None:
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "collection": COLLECTION_NAME, "model": MODEL_NAME}
+    return {
+        "status": "ok",
+        "collection": COLLECTION_NAME,
+        "knowledge_collection": KNOWLEDGE_COLLECTION_NAME,
+        "model": MODEL_NAME,
+    }
 
 
 @app.post("/search")
@@ -152,5 +175,39 @@ def recommend_books(payload: RecommendationRequest, x_service_key: str | None = 
             {"book_id": str(point.payload["book_id"]), "score": float(point.score)}
             for point in result.points
             if point.payload and point.payload.get("book_id")
+        ]
+    }
+
+
+@app.post("/knowledge/search")
+def search_knowledge(payload: KnowledgeSearchRequest, x_service_key: str | None = Header(default=None)) -> dict[str, Any]:
+    verify_service_key(x_service_key)
+    query_vector = runtime["model"].encode(
+        tokenize(payload.query.strip()), normalize_embeddings=True, convert_to_numpy=True
+    ).tolist()
+    conditions = [
+        models.FieldCondition(key="status", match=models.MatchValue(value="approved")),
+        models.FieldCondition(key="audience", match=models.MatchAny(any=[payload.audience])),
+    ]
+    try:
+        result = runtime["qdrant"].query_points(
+            collection_name=KNOWLEDGE_COLLECTION_NAME,
+            query=query_vector,
+            query_filter=models.Filter(must=conditions),
+            limit=payload.limit,
+            score_threshold=payload.score_threshold,
+            with_payload=["document_id", "title", "text", "category", "source", "audience", "status", "version"],
+            with_vectors=False,
+        )
+    except Exception as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Kho tri thức chatbot chưa được lập chỉ mục hoặc chưa sẵn sàng.",
+        ) from error
+    return {
+        "results": [
+            {**point.payload, "score": float(point.score)}
+            for point in result.points
+            if point.payload and point.payload.get("status") == "approved"
         ]
     }

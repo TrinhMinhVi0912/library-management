@@ -11,6 +11,7 @@ const reviewRouter = require('./review.route');
 const systemRouter = require('./system.route');
 const forumRouter = require('./forum.route');
 const reservationRouter = require('./reservation.route');
+const chatbotRouter = require('./chatbot.route');
 
 const router = express.Router();
 
@@ -24,6 +25,7 @@ router.get('/', (req, res) => {
 
 // Mount các module routes
 router.use('/auth', authRouter);
+router.use('/chat', chatbotRouter);
 router.use('/system/jobs', systemRouter);
 router.use('/forum', forumRouter);
 router.use('/', reservationRouter);

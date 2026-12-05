@@ -50,9 +50,18 @@ const forumPostLimiter = rateLimit({
   ),
 });
 
+const chatbotLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 12,
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: createRateLimitHandler('Bạn đã gửi nhiều câu hỏi trong thời gian ngắn. Vui lòng thử lại sau một phút.'),
+});
+
 module.exports = {
   generalLimiter,
   authLimiter,
   forumPostLimiter,
+  chatbotLimiter,
 };
 

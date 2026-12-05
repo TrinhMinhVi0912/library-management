@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useToast } from 'vue-toastification';
 import AdminSidebar from '@/components/admin/AdminSidebar.vue';
 import AdminTopbar from '@/components/admin/AdminTopbar.vue';
+import ChatbotWidget from '@/components/common/ChatbotWidget.vue';
 import { useAuthStore } from '@/stores/auth.store';
 import { useNotificationStore } from '@/stores/notification.store';
 import { useUiStore } from '@/stores/ui.store';
@@ -80,6 +81,7 @@ async function handleLogout() {
         <RouterView />
       </main>
     </div>
+    <ChatbotWidget />
   </div>
 </template>
 

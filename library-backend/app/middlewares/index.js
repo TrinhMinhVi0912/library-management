@@ -2,7 +2,7 @@ const { ok, asyncHandler, notFoundHandler, errorHandler } = require('./errorHand
 const auth = require('./auth.middleware');
 const requireRole = require('./requireRole.middleware');
 const validate = require('./validate.middleware');
-const { generalLimiter, authLimiter, forumPostLimiter } = require('./rateLimit.middleware');
+const { generalLimiter, authLimiter, forumPostLimiter, chatbotLimiter } = require('./rateLimit.middleware');
 const { uploadSingle, uploadAvatar } = require('./upload.middleware');
 
 module.exports = {
@@ -17,6 +17,7 @@ module.exports = {
   generalLimiter,
   authLimiter,
   forumPostLimiter,
+  chatbotLimiter,
   uploadSingle,
   uploadAvatar,
 };
