@@ -74,6 +74,14 @@ def stable_point_id(book_id: Any) -> str:
     return str(uuid.uuid5(POINT_NAMESPACE, f"library-book:{book_id}"))
 
 
+def get_effective_model_limit(model: SentenceTransformer) -> int:
+    transformer = model[0]
+    model_config = getattr(getattr(transformer, "auto_model", None), "config", None)
+    max_positions = getattr(model_config, "max_position_embeddings", model.max_seq_length)
+    padding_token_id = getattr(model_config, "pad_token_id", 0) or 0
+    return max(2, min(model.max_seq_length, int(max_positions) - int(padding_token_id) - 1))
+
+
 def load_books(mongo_uri: str, limit: int, include_hidden: bool) -> tuple[list[dict[str, Any]], dict[str, str]]:
     parsed_uri = parse_uri(mongo_uri)
     hosts = parsed_uri.get("nodelist", [])
@@ -265,11 +273,15 @@ def main() -> int:
 
     print(f"Tải model {model_name}...")
     model = SentenceTransformer(model_name)
-    if model.get_sentence_embedding_dimension() != VECTOR_SIZE:
+    model.max_seq_length = get_effective_model_limit(model)
+    embedding_dimension = model.get_embedding_dimension()
+    if embedding_dimension != VECTOR_SIZE:
         raise RuntimeError(
-            f"Model trả về {model.get_sentence_embedding_dimension()} chiều; "
+            f"Model trả về {embedding_dimension} chiều; "
             f"collection hiện được cấu hình {VECTOR_SIZE} chiều."
         )
+
+    print(f"Giới hạn đầu vào thực tế của model: {model.max_seq_length} token.")
 
     lengths = [
         len(ids)
