@@ -3,8 +3,9 @@ import hmac
 from functools import lru_cache
 
 from fastapi import FastAPI, Header, HTTPException
+from optimum.onnxruntime import ORTModelForSequenceClassification
 from pydantic import BaseModel, Field
-from transformers import AutoModelForSequenceClassification, AutoTokenizer, pipeline
+from transformers import AutoTokenizer, pipeline
 
 MODEL_ID = os.getenv("FORUM_MODERATION_MODEL", "dangvansam/vietnamese-toxicity")
 API_KEY = os.getenv("FORUM_MODERATION_API_KEY", "")
@@ -19,8 +20,8 @@ class ModerationRequest(BaseModel):
 @lru_cache(maxsize=1)
 def get_classifier():
     tokenizer = AutoTokenizer.from_pretrained(MODEL_ID)
-    model = AutoModelForSequenceClassification.from_pretrained(MODEL_ID)
-    classifier = pipeline("text-classification", model=model, tokenizer=tokenizer, device=-1)
+    model = ORTModelForSequenceClassification.from_pretrained(MODEL_ID)
+    classifier = pipeline("text-classification", model=model, tokenizer=tokenizer)
     return tokenizer, classifier, model.config.id2label
 
 

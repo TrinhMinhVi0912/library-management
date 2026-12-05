@@ -12,7 +12,12 @@ const getAdminReports = asyncHandler(async (req, res) => {
 });
 const getPendingModeration = asyncHandler(async (req, res) => {
   const result = await forumService.listPendingModeration(req.query);
-  return ok(res, result.items, { ...result.meta, pendingTotal: result.pendingTotal });
+  return ok(res, result.items, {
+    ...result.meta,
+    pendingTotal: result.pendingTotal,
+    highRiskTotal: result.highRiskTotal,
+    reviewThreshold: result.reviewThreshold,
+  });
 });
 const reviewPendingModeration = asyncHandler(async (req, res) => ok(res, await forumService.reviewPendingContent(req.params.targetType, req.params.id, req.user, req.body.decision, req.body.reason)));
 const rejectAllHighRiskModeration = asyncHandler(async (req, res) => ok(res, await forumService.rejectAllHighRiskPending(req.user)));
