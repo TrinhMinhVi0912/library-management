@@ -11,6 +11,8 @@ import { useUiStore } from '@/stores/ui.store';
 import { getCounters, getUnreadCount } from '@/services/admin.service';
 import { connectSocket, onSocketEvent } from '@/services/socket.service';
 
+const aiFeaturesEnabled = import.meta.env.VITE_AI_FEATURES_ENABLED === 'true';
+
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
@@ -81,7 +83,7 @@ async function handleLogout() {
         <RouterView />
       </main>
     </div>
-    <ChatbotWidget />
+    <ChatbotWidget v-if="aiFeaturesEnabled" />
   </div>
 </template>
 

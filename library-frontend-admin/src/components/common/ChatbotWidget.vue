@@ -1,15 +1,33 @@
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth.store';
 import { sendChatMessage } from '@/services/chatbot.service';
+import staffMascot from '@/assets/images/chatbot-staff.png';
 
 const auth = useAuthStore();
 const root = ref(null);
+const panel = ref(null);
+const launcher = ref(null);
 const scrollArea = ref(null);
 const open = ref(false);
 const draft = ref('');
 const loading = ref(false);
 const errorMessage = ref('');
+const launcherPosition = ref(null);
+const panelPosition = ref(null);
+const launcherDrag = ref(null);
+const ignoreLauncherClick = ref(false);
+const launcherStorageKey = 'library-chatbot-launcher-admin-v1';
+const launcherStyle = computed(() => launcherPosition.value ? {
+  left: `${launcherPosition.value.x}px`,
+  top: `${launcherPosition.value.y}px`,
+  right: 'auto',
+  bottom: 'auto',
+} : {});
+const panelStyle = computed(() => panelPosition.value ? {
+  left: `${panelPosition.value.x}px`,
+  top: `${panelPosition.value.y}px`,
+} : {});
 const messages = ref([
   { role: 'assistant', text: 'Xin chào! Bạn có thể hỏi về quy trình thư viện hoặc số liệu tổng hợp theo quyền tài khoản.' },
 ]);
@@ -23,8 +41,95 @@ watch(messages, async () => {
   if (scrollArea.value) scrollArea.value.scrollTop = scrollArea.value.scrollHeight;
 }, { deep: true });
 
-onMounted(() => document.addEventListener('pointerdown', closeWhenOutside));
-onBeforeUnmount(() => document.removeEventListener('pointerdown', closeWhenOutside));
+onMounted(() => {
+  document.addEventListener('pointerdown', closeWhenOutside);
+  try {
+    const saved = JSON.parse(localStorage.getItem(launcherStorageKey) || 'null');
+    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) launcherPosition.value = clampLauncherPosition(saved);
+  } catch { /* Ignore invalid local UI preferences. */ }
+  window.addEventListener('resize', keepLauncherInViewport);
+  window.addEventListener('resize', placePanel);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', closeWhenOutside);
+  window.removeEventListener('resize', keepLauncherInViewport);
+  window.removeEventListener('resize', placePanel);
+  stopLauncherDrag();
+});
+
+function clampLauncherPosition(position) {
+  const bounds = launcher.value?.getBoundingClientRect();
+  const width = bounds?.width || 150;
+  const height = bounds?.height || 140;
+  return {
+    x: Math.min(Math.max(8, position.x), Math.max(8, window.innerWidth - width - 8)),
+    y: Math.min(Math.max(8, position.y), Math.max(8, window.innerHeight - height - 8)),
+  };
+}
+
+function keepLauncherInViewport() {
+  if (launcherPosition.value) launcherPosition.value = clampLauncherPosition(launcherPosition.value);
+}
+
+async function togglePanel() {
+  if (ignoreLauncherClick.value) {
+    ignoreLauncherClick.value = false;
+    return;
+  }
+  open.value = !open.value;
+  if (open.value) {
+    await nextTick();
+    placePanel();
+  }
+}
+
+function placePanel() {
+  if (!open.value || !panel.value || !launcher.value) return;
+  const panelBounds = panel.value.getBoundingClientRect();
+  const launcherBounds = launcher.value.getBoundingClientRect();
+  const margin = 10;
+  const gap = 12;
+  const x = Math.min(Math.max(margin, launcherBounds.right - panelBounds.width), window.innerWidth - panelBounds.width - margin);
+  const above = launcherBounds.top - panelBounds.height - gap;
+  const y = above >= margin
+    ? above
+    : Math.min(Math.max(margin, launcherBounds.bottom + gap), window.innerHeight - panelBounds.height - margin);
+  panelPosition.value = { x, y };
+}
+
+function startLauncherDrag(event) {
+  if (event.button !== 0) return;
+  event.currentTarget.setPointerCapture(event.pointerId);
+  const bounds = launcher.value.getBoundingClientRect();
+  launcherDrag.value = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, originX: bounds.left, originY: bounds.top, moved: false };
+  window.addEventListener('pointermove', moveLauncher);
+  window.addEventListener('pointerup', stopLauncherDrag);
+  window.addEventListener('pointercancel', stopLauncherDrag);
+}
+
+function moveLauncher(event) {
+  const drag = launcherDrag.value;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  const dx = event.clientX - drag.startX;
+  const dy = event.clientY - drag.startY;
+  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  drag.moved = true;
+  launcherPosition.value = clampLauncherPosition({ x: drag.originX + dx, y: drag.originY + dy });
+  if (open.value) placePanel();
+}
+
+function stopLauncherDrag() {
+  if (!launcherDrag.value) return;
+  const moved = launcherDrag.value.moved;
+  launcherDrag.value = null;
+  window.removeEventListener('pointermove', moveLauncher);
+  window.removeEventListener('pointerup', stopLauncherDrag);
+  window.removeEventListener('pointercancel', stopLauncherDrag);
+  if (!moved) return;
+  ignoreLauncherClick.value = true;
+  setTimeout(() => { ignoreLauncherClick.value = false; }, 0);
+  try { localStorage.setItem(launcherStorageKey, JSON.stringify(launcherPosition.value)); } catch { /* Storage is optional. */ }
+}
 
 async function send() {
   const message = draft.value.trim();
@@ -56,12 +161,17 @@ async function send() {
     <Transition name="chat-panel">
       <section
         v-if="open"
+        ref="panel"
         class="chatbot-panel"
+        :style="panelStyle"
         aria-label="Trợ lý quản trị thư viện"
       >
         <header class="chatbot-header">
           <div class="assistant-mark">
-            ✦
+            <img
+              :src="staffMascot"
+              alt="Linh vật máy tính của trợ lý nhân viên thư viện"
+            >
           </div>
           <div class="heading-copy">
             <strong>Trợ lý thư viện</strong>
@@ -70,6 +180,7 @@ async function send() {
           <button
             type="button"
             aria-label="Đóng chatbot"
+            @pointerdown.stop
             @click="open = false"
           >
             ×
@@ -124,25 +235,35 @@ async function send() {
       </section>
     </Transition>
     <button
+      ref="launcher"
       class="chatbot-launcher"
       type="button"
+      :style="launcherStyle"
       :aria-expanded="open"
       aria-label="Mở trợ lý thư viện"
-      @click="open = !open"
+      @click="togglePanel"
+      @pointerdown="startLauncherDrag"
     >
-      <span aria-hidden="true">✦</span>
-      <span>Trợ lý</span>
+      <img
+        :src="staffMascot"
+        alt=""
+        aria-hidden="true"
+      >
+      <span>Trợ lý thư viện</span>
     </button>
   </div>
 </template>
 
 <style scoped>
 .chatbot-widget { position: fixed; z-index: 1100; right: 24px; bottom: 24px; color: #12345a; }
-.chatbot-launcher { display: flex; align-items: center; gap: 9px; min-height: 46px; padding: 0 17px; border: 1px solid #2563eb; border-radius: 999px; background: linear-gradient(120deg, #2563eb, #1684e8); box-shadow: 0 8px 26px #1d4ed844; color: #fff; font-weight: 800; cursor: pointer; }
-.chatbot-launcher span:first-child { font-size: 19px; }
-.chatbot-panel { position: absolute; right: 0; bottom: 58px; display: flex; width: min(390px, calc(100vw - 28px)); height: min(620px, calc(100vh - 110px)); flex-direction: column; overflow: hidden; border: 1px solid #bfd6f8; border-radius: 16px; background: #f8fbff; box-shadow: 0 18px 55px #12345a33; }
+.chatbot-launcher { position: fixed; z-index: 1100; right: 24px; bottom: 24px; display: flex; flex-direction: column; align-items: center; gap: 0; padding: 0; border: 0; border-radius: 12px; outline: none; background: transparent; box-shadow: none; color: #12345a; font-size: 12px; font-weight: 700; line-height: 1.3; cursor: grab; touch-action: none; user-select: none; }
+.chatbot-launcher:active { cursor: grabbing; }
+.chatbot-launcher:focus-visible { outline: 2px solid #2563eb; outline-offset: 4px; }
+.chatbot-launcher img { width: 112px; height: 112px; object-fit: cover; object-position: center 28%; pointer-events: none; user-select: none; }
+.chatbot-panel { position: fixed; z-index: 1101; right: 24px; bottom: 160px; display: flex; width: min(390px, calc(100vw - 28px)); height: min(620px, calc(100vh - 110px)); flex-direction: column; overflow: hidden; border: 1px solid #bfd6f8; border-radius: 16px; background: #f8fbff; box-shadow: 0 18px 55px #12345a33; }
 .chatbot-header { display: flex; align-items: center; gap: 11px; padding: 15px; border-bottom: 1px solid #d6e5fa; background: #eaf3ff; }
-.assistant-mark { display: grid; width: 38px; height: 38px; place-items: center; border-radius: 12px; background: #d5e7ff; color: #1d4ed8; font-size: 22px; }
+.assistant-mark { display: grid; width: 42px; height: 42px; flex: 0 0 42px; place-items: center; overflow: hidden; border-radius: 12px; background: #d5e7ff; }
+.assistant-mark img { width: 100%; height: 100%; object-fit: cover; object-position: center 28%; }
 .heading-copy { display: grid; gap: 3px; flex: 1; }
 .chatbot-header strong { font-size: 15px; }
 .chatbot-header span { color: #58749a; font-size: 12px; }
@@ -162,6 +283,6 @@ async function send() {
 .chatbot-note { margin: 0; padding: 0 12px 10px; color: #7185a0; font-size: 11px; text-align: center; }
 .chat-panel-enter-active, .chat-panel-leave-active { transition: opacity .18s ease, transform .18s ease; }
 .chat-panel-enter-from, .chat-panel-leave-to { opacity: 0; transform: translateY(8px) scale(.98); }
-@media (max-width: 520px) { .chatbot-widget { right: 12px; bottom: 14px; } .chatbot-panel { position: fixed; right: 10px; bottom: 70px; width: calc(100vw - 20px); height: min(72vh, 620px); } }
+@media (max-width: 520px) { .chatbot-widget { right: 12px; bottom: 14px; } .chatbot-launcher { right: 12px; bottom: 14px; } .chatbot-launcher img { width: 96px; height: 96px; } .chatbot-panel { width: calc(100vw - 20px); height: min(72vh, 620px); } }
 @media (prefers-reduced-motion: reduce) { .chat-panel-enter-active, .chat-panel-leave-active { transition: none; } }
 </style>

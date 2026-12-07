@@ -1,12 +1,12 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue';
-import { RouterLink } from 'vue-router';
-import EmptyState from '@/components/common/EmptyState.vue';
-import Pagination from '@/components/common/Pagination.vue';
-import FineBadge from '@/components/loan/FineBadge.vue';
-import fineService from '@/services/fine.service';
-import { useAuthStore } from '@/stores/auth.store';
-import { formatDate, formatMoney } from '@/utils/format';
+import { computed, onMounted, ref, watch } from "vue";
+import { RouterLink } from "vue-router";
+import EmptyState from "@/components/common/EmptyState.vue";
+import Pagination from "@/components/common/Pagination.vue";
+import FineBadge from "@/components/loan/FineBadge.vue";
+import fineService from "@/services/fine.service";
+import { useAuthStore } from "@/stores/auth.store";
+import { formatDate, formatMoney } from "@/utils/format";
 
 const authStore = useAuthStore();
 
@@ -14,7 +14,7 @@ const fines = ref([]);
 const meta = ref({ page: 1, limit: 10, total: 0, totalPages: 1 });
 const loading = ref(false);
 const error = ref(null);
-const currentStatus = ref('all'); // 'all' | 'unpaid' | 'paid' | 'waived'
+const currentStatus = ref("all"); // 'all' | 'unpaid' | 'paid' | 'waived'
 const currentPage = ref(1);
 
 // Thống kê tổng hợp
@@ -27,14 +27,32 @@ const allFinesSummary = ref({
 });
 
 const statusTabs = computed(() => [
-  { key: 'all', label: 'Tất cả', count: meta.value.total },
-  { key: 'unpaid', label: 'Chưa thanh toán', count: allFinesSummary.value.unpaidCount, badgeClass: 'bg-danger' },
-  { key: 'paid', label: 'Đã thanh toán', count: allFinesSummary.value.paidCount, badgeClass: 'bg-success' },
-  { key: 'waived', label: 'Đã miễn phạt', count: allFinesSummary.value.waivedCount, badgeClass: 'bg-secondary' },
+  { key: "all", label: "Tất cả", count: meta.value.total },
+  {
+    key: "unpaid",
+    label: "Chưa thanh toán",
+    count: allFinesSummary.value.unpaidCount,
+    badgeClass: "bg-danger",
+  },
+  {
+    key: "paid",
+    label: "Đã thanh toán",
+    count: allFinesSummary.value.paidCount,
+    badgeClass: "bg-success",
+  },
+  {
+    key: "waived",
+    label: "Đã miễn phạt",
+    count: allFinesSummary.value.waivedCount,
+    badgeClass: "bg-secondary",
+  },
 ]);
 
 const hasUnpaidFines = computed(() => {
-  return Number(authStore.user?.unpaidFineTotal || 0) > 0 || allFinesSummary.value.unpaidTotal > 0;
+  return (
+    Number(authStore.user?.unpaidFineTotal || 0) > 0 ||
+    allFinesSummary.value.unpaidTotal > 0
+  );
 });
 
 const effectiveUnpaidTotal = computed(() => {
@@ -50,17 +68,25 @@ async function fetchFines() {
     const params = {
       page: currentPage.value,
       limit: meta.value.limit,
-      sort: '-createdAt',
+      sort: "-createdAt",
     };
-    if (currentStatus.value !== 'all') {
+    if (currentStatus.value !== "all") {
       params.status = currentStatus.value;
     }
 
     const response = await fineService.getMyFines(params);
     fines.value = response.items || [];
-    meta.value = response.meta || { page: 1, limit: 10, total: 0, totalPages: 1 };
+    meta.value = response.meta || {
+      page: 1,
+      limit: 10,
+      total: 0,
+      totalPages: 1,
+    };
   } catch (err) {
-    error.value = err.response?.data?.message || err.message || 'Không thể tải danh sách khoản phạt. Vui lòng thử lại sau.';
+    error.value =
+      err.response?.data?.message ||
+      err.message ||
+      "Không thể tải danh sách khoản phạt. Vui lòng thử lại sau.";
   } finally {
     loading.value = false;
   }
@@ -88,13 +114,13 @@ async function loadSummary() {
     let waivedC = 0;
 
     for (const item of items) {
-      if (item.status === 'unpaid') {
+      if (item.status === "unpaid") {
         unpaidSum += item.amount || 0;
         unpaidC += 1;
-      } else if (item.status === 'paid') {
+      } else if (item.status === "paid") {
         paidSum += item.amount || 0;
         paidC += 1;
-      } else if (item.status === 'waived') {
+      } else if (item.status === "waived") {
         waivedC += 1;
       }
     }
@@ -126,7 +152,7 @@ function handleTabChange(tabKey) {
 function handlePageChange(newPage) {
   currentPage.value = newPage;
   fetchFines();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 async function refreshAll() {
@@ -146,31 +172,24 @@ onMounted(() => {
   <div class="my-fines-view container-xl py-4">
     <!-- Header -->
     <header class="page-header mb-4">
-      <nav
-        aria-label="Đường dẫn trang"
-        class="breadcrumb-nav mb-2"
-      >
+      <nav aria-label="Đường dẫn trang" class="breadcrumb-nav mb-2">
         <ol class="breadcrumb mb-0">
           <li class="breadcrumb-item">
-            <RouterLink :to="{ name: 'home' }">
-              Trang chủ
-            </RouterLink>
+            <RouterLink :to="{ name: 'home' }"> Trang chủ </RouterLink>
           </li>
-          <li
-            class="breadcrumb-item active"
-            aria-current="page"
-          >
+          <li class="breadcrumb-item active" aria-current="page">
             Phạt của tôi
           </li>
         </ol>
       </nav>
-      <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+      <div
+        class="d-flex align-items-center justify-content-between flex-wrap gap-3"
+      >
         <div>
-          <h1 class="h3 page-title mb-1">
-            Phạt của tôi
-          </h1>
+          <h1 class="h3 page-title mb-1">Phạt của tôi</h1>
           <p class="text-secondary mb-0">
-            Theo dõi các khoản tiền phạt phát sinh từ việc trả sách trễ hạn, hư hỏng hoặc làm mất sách.
+            Theo dõi các khoản tiền phạt phát sinh từ việc trả sách trễ hạn, hư
+            hỏng hoặc làm mất sách.
           </p>
         </div>
         <button
@@ -204,11 +223,15 @@ onMounted(() => {
           Quy định thanh toán tiền phạt
         </h2>
         <p class="mb-1 text-dark">
-          Hiện tại Thư viện <strong>chỉ thu tiền phạt trực tiếp tại quầy thủ thư</strong>, không áp dụng thanh toán online.
-          Vui lòng đến quầy dịch vụ trong giờ làm việc để nộp phạt. Sau khi hoàn tất, thủ thư sẽ cập nhật biên nhận và xác nhận gạch nợ trên hệ thống.
+          Hiện tại Thư viện
+          <strong>chỉ thu tiền phạt trực tiếp tại quầy thủ thư</strong>, không
+          áp dụng thanh toán online. Vui lòng đến quầy dịch vụ trong giờ làm
+          việc để nộp phạt. Sau khi hoàn tất, thủ thư sẽ cập nhật biên nhận và
+          xác nhận gạch nợ trên hệ thống.
         </p>
         <small class="text-muted">
-          Giờ mở cửa phục vụ: <strong>07:30 - 17:00</strong> từ Thứ Hai đến Thứ Bảy.
+          Giờ mở cửa phục vụ: <strong>07:30 - 17:00</strong> từ Thứ Hai đến Thứ
+          Bảy.
         </small>
       </div>
     </div>
@@ -228,22 +251,26 @@ onMounted(() => {
           Tài khoản đang bị tạm khóa quyền mượn sách
         </h2>
         <p class="mb-2">
-          Bạn đang có <strong>{{ allFinesSummary.unpaidCount }}</strong> khoản phạt chưa thanh toán với tổng số tiền nợ là
-          <strong class="text-danger fs-5">{{ formatMoney(effectiveUnpaidTotal) }}</strong>.
-          Theo quy chế thư viện, tài khoản có tiền phạt chưa nộp sẽ không thể tạo thêm yêu cầu mượn sách mới.
+          Bạn đang có <strong>{{ allFinesSummary.unpaidCount }}</strong> khoản
+          phạt chưa thanh toán với tổng số tiền nợ là
+          <strong class="text-danger fs-5">{{
+            formatMoney(effectiveUnpaidTotal)
+          }}</strong
+          >. Theo quy chế thư viện, tài khoản có tiền phạt chưa nộp sẽ không thể
+          tạo thêm yêu cầu mượn sách mới.
         </p>
         <div class="d-flex align-items-center gap-2 flex-wrap">
           <RouterLink
             :to="{ name: 'cart' }"
             class="btn btn-outline-danger btn-sm"
           >
-            <i
-              class="bi bi-basket3 me-1"
-              aria-hidden="true"
-            />
+            <i class="bi bi-basket3 me-1" aria-hidden="true" />
             Kiểm tra giỏ mượn
           </RouterLink>
-          <span class="text-muted small">Vui lòng nộp phạt tại quầy để hệ thống tự động mở lại quyền mượn sách.</span>
+          <span class="text-muted small"
+            >Vui lòng nộp phạt tại quầy để hệ thống tự động mở lại quyền mượn
+            sách.</span
+          >
         </div>
       </div>
     </div>
@@ -253,18 +280,24 @@ onMounted(() => {
       <div class="col-12 col-sm-6 col-lg-3">
         <div
           class="stat-card p-3 rounded-3 border bg-white shadow-sm h-100"
-          :class="{ 'border-danger-subtle bg-danger-subtle-hover': effectiveUnpaidTotal > 0 }"
+          :class="{
+            'border-danger-subtle bg-danger-subtle-hover':
+              effectiveUnpaidTotal > 0,
+          }"
         >
           <div class="d-flex align-items-center justify-content-between mb-2">
-            <span class="stat-label text-secondary small fw-semibold">Tổng nợ chưa nộp</span>
+            <span class="stat-label text-secondary small fw-semibold"
+              >Tổng nợ chưa nộp</span
+            >
             <span
               class="stat-icon-wrapper rounded-circle d-inline-flex align-items-center justify-content-center"
-              :class="effectiveUnpaidTotal > 0 ? 'bg-danger text-white' : 'bg-light text-muted'"
+              :class="
+                effectiveUnpaidTotal > 0
+                  ? 'bg-danger text-white'
+                  : 'bg-light text-muted'
+              "
             >
-              <i
-                class="bi bi-exclamation-triangle"
-                aria-hidden="true"
-              />
+              <i class="bi bi-exclamation-triangle" aria-hidden="true" />
             </span>
           </div>
           <div
@@ -280,10 +313,7 @@ onMounted(() => {
             >
               {{ allFinesSummary.unpaidCount }} khoản chưa nộp
             </span>
-            <span
-              v-else
-              class="text-success"
-            >
+            <span v-else class="text-success">
               <i class="bi bi-check-circle me-1" />Không còn nợ
             </span>
           </div>
@@ -293,32 +323,32 @@ onMounted(() => {
       <div class="col-12 col-sm-6 col-lg-3">
         <div class="stat-card p-3 rounded-3 border bg-white shadow-sm h-100">
           <div class="d-flex align-items-center justify-content-between mb-2">
-            <span class="stat-label text-secondary small fw-semibold">Khoản phạt chưa nộp</span>
-            <span class="stat-icon-wrapper rounded-circle d-inline-flex align-items-center justify-content-center bg-light text-warning">
-              <i
-                class="bi bi-clock-history"
-                aria-hidden="true"
-              />
+            <span class="stat-label text-secondary small fw-semibold"
+              >Khoản phạt chưa nộp</span
+            >
+            <span
+              class="stat-icon-wrapper rounded-circle d-inline-flex align-items-center justify-content-center bg-light text-warning"
+            >
+              <i class="bi bi-clock-history" aria-hidden="true" />
             </span>
           </div>
           <div class="stat-value fw-bold h4 mb-1 text-dark">
             {{ allFinesSummary.unpaidCount }}
           </div>
-          <div class="stat-desc small text-muted">
-            Cần thanh toán tại quầy
-          </div>
+          <div class="stat-desc small text-muted">Cần thanh toán tại quầy</div>
         </div>
       </div>
 
       <div class="col-12 col-sm-6 col-lg-3">
         <div class="stat-card p-3 rounded-3 border bg-white shadow-sm h-100">
           <div class="d-flex align-items-center justify-content-between mb-2">
-            <span class="stat-label text-secondary small fw-semibold">Tiền phạt đã nộp</span>
-            <span class="stat-icon-wrapper rounded-circle d-inline-flex align-items-center justify-content-center bg-light text-success">
-              <i
-                class="bi bi-check-circle"
-                aria-hidden="true"
-              />
+            <span class="stat-label text-secondary small fw-semibold"
+              >Tiền phạt đã nộp</span
+            >
+            <span
+              class="stat-icon-wrapper rounded-circle d-inline-flex align-items-center justify-content-center bg-light text-success"
+            >
+              <i class="bi bi-check-circle" aria-hidden="true" />
             </span>
           </div>
           <div class="stat-value fw-bold h4 mb-1 text-success">
@@ -333,12 +363,13 @@ onMounted(() => {
       <div class="col-12 col-sm-6 col-lg-3">
         <div class="stat-card p-3 rounded-3 border bg-white shadow-sm h-100">
           <div class="d-flex align-items-center justify-content-between mb-2">
-            <span class="stat-label text-secondary small fw-semibold">Khoản được miễn</span>
-            <span class="stat-icon-wrapper rounded-circle d-inline-flex align-items-center justify-content-center bg-light text-secondary">
-              <i
-                class="bi bi-slash-circle"
-                aria-hidden="true"
-              />
+            <span class="stat-label text-secondary small fw-semibold"
+              >Khoản được miễn</span
+            >
+            <span
+              class="stat-icon-wrapper rounded-circle d-inline-flex align-items-center justify-content-center bg-light text-secondary"
+            >
+              <i class="bi bi-slash-circle" aria-hidden="true" />
             </span>
           </div>
           <div class="stat-value fw-bold h4 mb-1 text-secondary">
@@ -354,10 +385,7 @@ onMounted(() => {
     <!-- Tabs lọc trạng thái -->
     <div class="card border shadow-sm">
       <div class="card-header bg-white border-bottom p-0">
-        <ul
-          class="nav nav-tabs card-header-tabs m-0 px-3 pt-2"
-          role="tablist"
-        >
+        <ul class="nav nav-tabs card-header-tabs m-0 px-3 pt-2" role="tablist">
           <li
             v-for="tab in statusTabs"
             :key="tab.key"
@@ -388,15 +416,8 @@ onMounted(() => {
       <!-- Danh sách bảng phạt -->
       <div class="card-body p-0">
         <!-- Đang tải -->
-        <div
-          v-if="loading"
-          class="p-5 text-center"
-          aria-live="polite"
-        >
-          <div
-            class="spinner-border text-primary"
-            role="status"
-          >
+        <div v-if="loading" class="p-5 text-center" aria-live="polite">
+          <div class="spinner-border text-primary" role="status">
             <span class="visually-hidden">Đang tải dữ liệu...</span>
           </div>
           <p class="text-secondary mt-2 mb-0">
@@ -405,18 +426,12 @@ onMounted(() => {
         </div>
 
         <!-- Có lỗi -->
-        <div
-          v-else-if="error"
-          class="p-5 text-center text-danger"
-          role="alert"
-        >
+        <div v-else-if="error" class="p-5 text-center text-danger" role="alert">
           <i
             class="bi bi-exclamation-triangle fs-1 d-block mb-2"
             aria-hidden="true"
           />
-          <h2 class="h5 mb-2">
-            Đã có lỗi xảy ra
-          </h2>
+          <h2 class="h5 mb-2">Đã có lỗi xảy ra</h2>
           <p class="mb-3 text-secondary">
             {{ error }}
           </p>
@@ -430,10 +445,7 @@ onMounted(() => {
         </div>
 
         <!-- Danh sách rỗng -->
-        <div
-          v-else-if="fines.length === 0"
-          class="py-4"
-        >
+        <div v-else-if="fines.length === 0" class="py-4">
           <template v-if="currentStatus === 'all'">
             <EmptyState
               icon="bi-emoji-smile"
@@ -460,46 +472,21 @@ onMounted(() => {
         </div>
 
         <!-- Bảng danh sách trên màn hình Desktop -->
-        <div
-          v-else
-          class="table-responsive d-none d-md-block"
-        >
+        <div v-else class="table-responsive d-none d-md-block">
           <table
             class="table table-hover align-middle mb-0"
             aria-label="Danh sách khoản phạt"
           >
             <thead class="table-light">
               <tr>
-                <th
-                  scope="col"
-                  style="width: 140px;"
-                >
-                  Mã phiếu / Ngày
-                </th>
-                <th scope="col">
-                  Sách liên quan
-                </th>
-                <th
-                  scope="col"
-                  style="width: 130px;"
-                >
-                  Loại phạt
-                </th>
-                <th scope="col">
-                  Lý do / Số ngày trễ
-                </th>
-                <th
-                  scope="col"
-                  class="text-end"
-                  style="width: 130px;"
-                >
+                <th scope="col" style="width: 140px">Mã phiếu / Ngày</th>
+                <th scope="col">Sách liên quan</th>
+                <th scope="col" style="width: 130px">Loại phạt</th>
+                <th scope="col">Lý do / Số ngày trễ</th>
+                <th scope="col" class="text-end" style="width: 130px">
                   Số tiền
                 </th>
-                <th
-                  scope="col"
-                  class="text-center"
-                  style="width: 150px;"
-                >
+                <th scope="col" class="text-center" style="width: 150px">
                   Trạng thái
                 </th>
               </tr>
@@ -521,13 +508,10 @@ onMounted(() => {
                     >
                       #{{ fine.loan.code }}
                     </RouterLink>
-                    <span
-                      v-else
-                      class="text-muted"
-                    >—</span>
+                    <span v-else class="text-muted">—</span>
                   </div>
                   <div class="small text-secondary">
-                    {{ formatDate(fine.createdAt, 'DD/MM/YYYY') }}
+                    {{ formatDate(fine.createdAt, "DD/MM/YYYY") }}
                   </div>
                 </td>
 
@@ -541,26 +525,17 @@ onMounted(() => {
                       <div class="fw-medium text-dark line-clamp-1">
                         {{ fine.book.title }}
                       </div>
-                      <div
-                        v-if="fine.book.code"
-                        class="small text-muted"
-                      >
+                      <div v-if="fine.book.code" class="small text-muted">
                         Mã sách: {{ fine.book.code }}
                       </div>
                     </div>
                   </div>
-                  <span
-                    v-else
-                    class="text-muted"
-                  >Phạt chung / ngoài lượt</span>
+                  <span v-else class="text-muted">Phạt chung / ngoài lượt</span>
                 </td>
 
                 <!-- Loại phạt -->
                 <td>
-                  <FineBadge
-                    :type="fine.type"
-                    variant="type"
-                  />
+                  <FineBadge :type="fine.type" variant="type" />
                 </td>
 
                 <!-- Lý do / Số ngày trễ -->
@@ -572,22 +547,28 @@ onMounted(() => {
                     >
                       Trễ {{ fine.daysLate }} ngày
                     </span>
-                    <span class="text-body">{{ fine.reason || 'Không có lý do chi tiết' }}</span>
+                    <span class="text-light">{{
+                      fine.reason || "Không có lý do chi tiết"
+                    }}</span>
                   </div>
                   <!-- Thông tin thanh toán / miễn phạt -->
                   <div
                     v-if="fine.status === 'paid' && fine.paidAt"
                     class="small text-success mt-1"
                   >
-                    <i class="bi bi-check2 me-1" />Đã nộp ngày: {{ formatDate(fine.paidAt) }}
+                    <i class="bi bi-check2 me-1" />Đã nộp ngày:
+                    {{ formatDate(fine.paidAt) }}
                   </div>
                   <div
                     v-else-if="fine.status === 'waived'"
                     class="small text-muted mt-1"
                   >
                     <i class="bi bi-info-circle me-1" />
-                    Miễn phạt: {{ fine.waivedReason || 'Theo quyết định thư viện' }}
-                    <span v-if="fine.waivedAt">({{ formatDate(fine.waivedAt, 'DD/MM/YYYY') }})</span>
+                    Miễn phạt:
+                    {{ fine.waivedReason || "Theo quyết định thư viện" }}
+                    <span v-if="fine.waivedAt"
+                      >({{ formatDate(fine.waivedAt, "DD/MM/YYYY") }})</span
+                    >
                   </div>
                 </td>
 
@@ -595,7 +576,11 @@ onMounted(() => {
                 <td class="text-end">
                   <span
                     class="fw-bold"
-                    :class="fine.status === 'unpaid' ? 'text-danger fs-6' : 'text-dark'"
+                    :class="
+                      fine.status === 'unpaid'
+                        ? 'text-danger fs-6'
+                        : 'text-dark'
+                    "
                   >
                     {{ formatMoney(fine.amount) }}
                   </span>
@@ -611,26 +596,25 @@ onMounted(() => {
         </div>
 
         <!-- Danh sách dạng Card trên màn hình Mobile -->
-        <div
-          v-if="fines.length > 0"
-          class="d-md-none p-3 fine-cards-list"
-        >
+        <div v-if="fines.length > 0" class="d-md-none p-3 fine-cards-list">
           <div
             v-for="fine in fines"
             :key="fine._id"
             class="fine-card p-3 mb-3 rounded-3 border bg-white shadow-sm"
-            :class="{ 'border-danger-subtle bg-danger-subtle-hover': fine.status === 'unpaid' }"
+            :class="{
+              'border-danger-subtle bg-danger-subtle-hover':
+                fine.status === 'unpaid',
+            }"
           >
             <div class="d-flex align-items-center justify-content-between mb-2">
-              <span class="small text-muted">{{ formatDate(fine.createdAt, 'DD/MM/YYYY HH:mm') }}</span>
+              <span class="small text-muted">{{
+                formatDate(fine.createdAt, "DD/MM/YYYY HH:mm")
+              }}</span>
               <FineBadge :status="fine.status" />
             </div>
 
             <div class="d-flex align-items-center justify-content-between mb-2">
-              <FineBadge
-                :type="fine.type"
-                variant="type"
-              />
+              <FineBadge :type="fine.type" variant="type" />
               <span
                 class="fw-bold fs-6"
                 :class="fine.status === 'unpaid' ? 'text-danger' : 'text-dark'"
@@ -646,10 +630,7 @@ onMounted(() => {
               <div class="fw-medium text-dark line-clamp-2">
                 {{ fine.book.title }}
               </div>
-              <div
-                v-if="fine.book.code"
-                class="small text-muted"
-              >
+              <div v-if="fine.book.code" class="small text-muted">
                 Mã: {{ fine.book.code }}
               </div>
             </div>
@@ -661,13 +642,10 @@ onMounted(() => {
               >
                 Trễ {{ fine.daysLate }} ngày
               </span>
-              <span>{{ fine.reason || 'Không có lý do chi tiết' }}</span>
+              <span>{{ fine.reason || "Không có lý do chi tiết" }}</span>
             </div>
 
-            <div
-              v-if="fine.loan?.code"
-              class="small text-muted mb-1"
-            >
+            <div v-if="fine.loan?.code" class="small text-muted mb-1">
               Phiếu mượn:
               <RouterLink
                 :to="{ name: 'my-loans' }"
@@ -681,14 +659,15 @@ onMounted(() => {
               v-if="fine.status === 'paid' && fine.paidAt"
               class="small text-success mt-2 pt-2 border-top"
             >
-              <i class="bi bi-check2 me-1" />Đã nộp ngày: {{ formatDate(fine.paidAt) }}
+              <i class="bi bi-check2 me-1" />Đã nộp ngày:
+              {{ formatDate(fine.paidAt) }}
             </div>
             <div
               v-else-if="fine.status === 'waived'"
               class="small text-muted mt-2 pt-2 border-top"
             >
               <i class="bi bi-info-circle me-1" />
-              Miễn: {{ fine.waivedReason || 'Theo quyết định thư viện' }}
+              Miễn: {{ fine.waivedReason || "Theo quyết định thư viện" }}
             </div>
           </div>
         </div>
@@ -716,39 +695,120 @@ onMounted(() => {
   isolation: isolate;
   min-height: 70vh;
   color: #d5e8f1;
-  background: radial-gradient(ellipse at 50% 0%, rgb(13 61 83 / 24%), transparent 42%), #041321;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgb(13 61 83 / 24%), transparent 42%),
+    #041321;
 }
-.my-fines-view::before { position: absolute; z-index: -1; inset: 0 -100vw; background: inherit; content: ''; }
+.my-fines-view::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 -100vw;
+  background: inherit;
+  content: "";
+}
 .my-fines-view :deep(.breadcrumb-item),
-.my-fines-view :deep(.breadcrumb-item.active) { color: #aac1ce; }
-.my-fines-view :deep(.breadcrumb-item a) { color: #61dce8; }
-.my-fines-view :deep(.breadcrumb-item + .breadcrumb-item::before) { color: #648194; }
+.my-fines-view :deep(.breadcrumb-item.active) {
+  color: #aac1ce;
+}
+.my-fines-view :deep(.breadcrumb-item a) {
+  color: #61dce8;
+}
+.my-fines-view :deep(.breadcrumb-item + .breadcrumb-item::before) {
+  color: #648194;
+}
 .my-fines-view :deep(.text-dark),
-.my-fines-view .page-title { color: #edf7fb !important; }
+.my-fines-view .page-title {
+  color: #edf7fb !important;
+}
 .my-fines-view :deep(.text-secondary),
-.my-fines-view :deep(.text-muted) { color: #9eb4c3 !important; }
+.my-fines-view :deep(.text-muted) {
+  color: #9eb4c3 !important;
+}
 .my-fines-view :deep(.card),
 .my-fines-view :deep(.stat-card),
-.my-fines-view :deep(.fine-card) { border-color: rgb(119 177 202 / 18%) !important; background: #081d31 !important; color: #d5e8f1; box-shadow: 0 .5rem 1.5rem rgb(0 8 20 / 18%) !important; }
+.my-fines-view :deep(.fine-card) {
+  border-color: rgb(119 177 202 / 18%) !important;
+  background: #081d31 !important;
+  color: #d5e8f1;
+  box-shadow: 0 0.5rem 1.5rem rgb(0 8 20 / 18%) !important;
+}
 .my-fines-view :deep(.card-header),
-.my-fines-view :deep(.card-footer) { border-color: rgb(119 177 202 / 18%) !important; background: #0a2338 !important; color: #d5e8f1; }
-.my-fines-view :deep(.table) { --bs-table-color: #d5e8f1; --bs-table-bg: #081d31; --bs-table-border-color: rgb(119 177 202 / 18%); --bs-table-hover-bg: #10334a; --bs-table-hover-color: #edf7fb; }
-.my-fines-view :deep(.table thead th) { background: #0a2338; color: #b9cfdb; }
-.my-fines-view :deep(.table-danger-subtle) { --bs-table-bg: #342630; --bs-table-color: #ffe0df; }
-.my-fines-view :deep(.bg-light) { border-color: rgb(119 177 202 / 18%) !important; background: #10334a !important; color: #c7dbe7 !important; }
-.my-fines-view :deep(.bg-info-subtle) { background: #10364b !important; color: #b9eaff !important; }
-.my-fines-view :deep(.bg-danger-subtle-hover) { background: #241f2b !important; }
-.my-fines-view :deep(.alert-info) { border-color: rgb(56 189 248 / 25%); background: #10364b; color: #b9eaff; }
-.my-fines-view :deep(.alert-info .text-dark) { color: #d9f2ff !important; }
-.my-fines-view :deep(.alert-danger) { border-color: rgb(248 113 113 / 25%); background: #351d2a; color: #ffd1d1; }
-.my-fines-view :deep(.placeholder) { background-color: #14344e; }
-.my-fines-view :deep(.btn-outline-secondary) { border-color: rgb(119 177 202 / 32%); color: #b9cfdb; }
-.my-fines-view :deep(.btn-outline-secondary:hover) { background: #10334a; color: #edf7fb; }
-.my-fines-view :deep(.page-link) { border-color: rgb(119 177 202 / 20%); background: #081d31; color: #b9cfdb; }
-.my-fines-view :deep(.page-item.active .page-link) { border-color: #20bfd0; background: #0d8299; color: #fff; }
-.my-fines-view :deep(.page-item.disabled .page-link) { background: #06172a; color: #60798a; }
-.my-fines-view :deep(.empty-state h2) { color: #edf7fb; }
-.my-fines-view :deep(.empty-state-icon) { color: #61dce8; }
+.my-fines-view :deep(.card-footer) {
+  border-color: rgb(119 177 202 / 18%) !important;
+  background: #0a2338 !important;
+  color: #d5e8f1;
+}
+.my-fines-view :deep(.table) {
+  --bs-table-color: #d5e8f1;
+  --bs-table-bg: #081d31;
+  --bs-table-border-color: rgb(119 177 202 / 18%);
+  --bs-table-hover-bg: #10334a;
+  --bs-table-hover-color: #edf7fb;
+}
+.my-fines-view :deep(.table thead th) {
+  background: #0a2338;
+  color: #b9cfdb;
+}
+.my-fines-view :deep(.table-danger-subtle) {
+  --bs-table-bg: #342630;
+  --bs-table-color: #ffe0df;
+}
+.my-fines-view :deep(.bg-light) {
+  border-color: rgb(119 177 202 / 18%) !important;
+  background: #10334a !important;
+  color: #c7dbe7 !important;
+}
+.my-fines-view :deep(.bg-info-subtle) {
+  background: #10364b !important;
+  color: #b9eaff !important;
+}
+.my-fines-view :deep(.bg-danger-subtle-hover) {
+  background: #241f2b !important;
+}
+.my-fines-view :deep(.alert-info) {
+  border-color: rgb(56 189 248 / 25%);
+  background: #10364b;
+  color: #b9eaff;
+}
+.my-fines-view :deep(.alert-info .text-dark) {
+  color: #d9f2ff !important;
+}
+.my-fines-view :deep(.alert-danger) {
+  border-color: rgb(248 113 113 / 25%);
+  background: #351d2a;
+  color: #ffd1d1;
+}
+.my-fines-view :deep(.placeholder) {
+  background-color: #14344e;
+}
+.my-fines-view :deep(.btn-outline-secondary) {
+  border-color: rgb(119 177 202 / 32%);
+  color: #b9cfdb;
+}
+.my-fines-view :deep(.btn-outline-secondary:hover) {
+  background: #10334a;
+  color: #edf7fb;
+}
+.my-fines-view :deep(.page-link) {
+  border-color: rgb(119 177 202 / 20%);
+  background: #081d31;
+  color: #b9cfdb;
+}
+.my-fines-view :deep(.page-item.active .page-link) {
+  border-color: #20bfd0;
+  background: #0d8299;
+  color: #fff;
+}
+.my-fines-view :deep(.page-item.disabled .page-link) {
+  background: #06172a;
+  color: #60798a;
+}
+.my-fines-view :deep(.empty-state h2) {
+  color: #edf7fb;
+}
+.my-fines-view :deep(.empty-state-icon) {
+  color: #61dce8;
+}
 
 .page-title {
   color: #edf7fb;
@@ -776,7 +836,9 @@ onMounted(() => {
 }
 
 .stat-card {
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
 
   &:hover {
     transform: translateY(-2px);
@@ -825,8 +887,8 @@ onMounted(() => {
   padding: 0.75rem 1rem;
 
   &:hover {
-      color: #72e5ed;
-      border-bottom-color: #35cddd;
+    color: #72e5ed;
+    border-bottom-color: #35cddd;
   }
 
   &.active {
@@ -846,4 +908,3 @@ onMounted(() => {
   }
 }
 </style>
-

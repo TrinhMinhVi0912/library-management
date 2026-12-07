@@ -18,6 +18,7 @@ const router = useRouter();
 const toast = useToast();
 const authStore = useAuthStore();
 const cartStore = useCartStore();
+const aiFeaturesEnabled = import.meta.env.VITE_AI_FEATURES_ENABLED === 'true';
 
 // Dữ liệu danh mục tham chiếu cho bộ lọc
 const categories = ref([]);
@@ -34,13 +35,21 @@ const error = ref(null);
 
 // Trạng thái tìm kiếm & sắp xếp
 const searchInput = ref('');
+const searchDraft = ref('');
 const searchMode = ref('lexical');
-let searchTimer = null;
+const searchModeDraft = ref('lexical');
+let pendingRouteQuery = null;
 
 const sort = ref('relevance');
 const viewMode = ref('grid'); // 'grid' | 'list'
 const page = ref(1);
 const limit = 12;
+
+function getQuerySignature(query) {
+  return Object.keys(query).sort()
+    .map((key) => `${key}:${JSON.stringify(query[key])}`)
+    .join('|');
+}
 
 // Trạng thái bộ lọc
 const filters = ref({
@@ -162,8 +171,16 @@ async function loadCatalogs() {
 function syncStateFromQuery() {
   const q = route.query;
 
-  searchInput.value = typeof q.q === 'string' ? q.q : '';
-  searchMode.value = ['semantic', 'hybrid'].includes(q.mode) ? 'hybrid' : 'lexical';
+  const previousSearch = searchInput.value;
+  const nextSearch = typeof q.q === 'string' ? q.q : '';
+  searchInput.value = nextSearch;
+  if (searchDraft.value === previousSearch || nextSearch !== previousSearch) searchDraft.value = nextSearch;
+  const previousSearchMode = searchMode.value;
+  const nextSearchMode = aiFeaturesEnabled && ['semantic', 'hybrid'].includes(q.mode) ? 'hybrid' : 'lexical';
+  searchMode.value = nextSearchMode;
+  if (searchModeDraft.value === previousSearchMode || nextSearchMode !== previousSearchMode) {
+    searchModeDraft.value = nextSearchMode;
+  }
   sort.value = typeof q.sort === 'string' && ['relevance', 'new', 'popular', 'az'].includes(q.sort)
     ? q.sort
     : (q.q ? 'relevance' : 'new');
@@ -185,7 +202,7 @@ function pushQueryToRoute() {
   const query = {};
 
   if (searchInput.value.trim()) query.q = searchInput.value.trim();
-  if (searchInput.value.trim() && searchMode.value === 'hybrid') query.mode = 'hybrid';
+  if (aiFeaturesEnabled && searchInput.value.trim() && searchMode.value === 'hybrid') query.mode = 'hybrid';
   if (filters.value.category) query.category = filters.value.category;
   if (filters.value.author) query.author = filters.value.author;
   if (filters.value.publisher) query.publisher = filters.value.publisher;
@@ -196,7 +213,14 @@ function pushQueryToRoute() {
   if (viewMode.value !== 'grid') query.view = viewMode.value;
   if (page.value > 1) query.page = String(page.value);
 
-  router.replace({ query }).catch(() => {});
+  const nextSignature = getQuerySignature(query);
+  if (nextSignature === getQuerySignature(route.query)) return false;
+
+  pendingRouteQuery = nextSignature;
+  router.replace({ query }).catch(() => {
+    if (pendingRouteQuery === nextSignature) pendingRouteQuery = null;
+  });
+  return true;
 }
 
 // Tải danh sách sách từ backend API
@@ -211,7 +235,7 @@ async function fetchBooks() {
     };
 
     if (searchInput.value.trim()) params.q = searchInput.value.trim();
-    if (searchInput.value.trim() && searchMode.value === 'hybrid') params.mode = 'hybrid';
+    if (aiFeaturesEnabled && searchInput.value.trim() && searchMode.value === 'hybrid') params.mode = 'hybrid';
     if (filters.value.category) params.category = filters.value.category;
     if (filters.value.author) params.author = filters.value.author;
     if (filters.value.publisher) params.publisher = filters.value.publisher;
@@ -230,34 +254,33 @@ async function fetchBooks() {
   }
 }
 
-// Xử lý thay đổi tìm kiếm debounce
+// Chỉ cập nhật nội dung ô; tìm kiếm chạy sau Enter hoặc nút kính lúp.
 function handleSearchInput(event) {
-  clearTimeout(searchTimer);
-  const nextValue = event.target.value;
-  if (!nextValue.trim()) {
-    setSearch('');
-    return;
-  }
-  searchTimer = setTimeout(() => {
-    searchInput.value = nextValue;
-    page.value = 1;
-    pushQueryToRoute();
-    fetchBooks();
-  }, 350);
+  searchDraft.value = event.target.value;
+}
+
+function submitSearch() {
+  searchInput.value = searchDraft.value.trim();
+  searchMode.value = searchModeDraft.value;
+  page.value = 1;
+  pushQueryToRoute();
+  fetchBooks();
 }
 
 function setSearch(val) {
-  searchInput.value = val;
+  searchInput.value = val.trim();
+  searchDraft.value = searchInput.value;
+  if (!searchInput.value) {
+    searchMode.value = 'lexical';
+    searchModeDraft.value = 'lexical';
+  }
   page.value = 1;
   pushQueryToRoute();
   fetchBooks();
 }
 
 function setSearchMode(mode) {
-  searchMode.value = mode === 'hybrid' ? 'hybrid' : 'lexical';
-  page.value = 1;
-  pushQueryToRoute();
-  fetchBooks();
+  searchModeDraft.value = aiFeaturesEnabled && mode === 'hybrid' ? 'hybrid' : 'lexical';
 }
 
 function handleSortChange(newSort) {
@@ -346,6 +369,10 @@ watch(
   () => route.query,
   () => {
     syncStateFromQuery();
+    if (getQuerySignature(route.query) === pendingRouteQuery) {
+      pendingRouteQuery = null;
+      return;
+    }
     fetchBooks();
   }
 );
@@ -399,7 +426,7 @@ onMounted(async () => {
               <span v-if="loading">Đang cập nhật số liệu...</span>
               <span v-else>Tìm thấy <strong>{{ total.toLocaleString('vi-VN') }}</strong> đầu sách</span>
               <span
-                v-if="searchMode === 'hybrid' && searchInput.trim()"
+                v-if="aiFeaturesEnabled && searchMode === 'hybrid' && searchInput.trim()"
                 class="semantic-result-note"
               >
                 <i
@@ -415,22 +442,29 @@ onMounted(async () => {
               <!-- Ô tìm kiếm trang danh mục -->
               <div class="search-input-wrap">
                 <div class="input-group">
-                  <span class="input-group-text catalog-search-icon border-end-0">
+                  <button
+                    class="input-group-text catalog-search-icon border-end-0"
+                    type="button"
+                    aria-label="Tìm kiếm sách"
+                    title="Tìm kiếm"
+                    @click="submitSearch"
+                  >
                     <i
                       class="bi bi-search"
                       aria-hidden="true"
                     />
-                  </span>
+                  </button>
                   <input
                     type="text"
                     class="form-control border-start-0 ps-0"
                     placeholder="Tìm theo tên sách, tác giả..."
-                    :value="searchInput"
+                    :value="searchDraft"
                     aria-label="Tìm kiếm sách trong danh mục"
                     @input="handleSearchInput"
+                    @keydown.enter.prevent="submitSearch"
                   >
                   <button
-                    v-if="searchInput"
+                    v-if="searchDraft"
                     class="btn btn-outline-secondary border-start-0"
                     type="button"
                     title="Xóa từ khóa"
@@ -446,6 +480,7 @@ onMounted(async () => {
 
               <div class="w-100 d-flex justify-content-md-end">
                 <div
+                  v-if="aiFeaturesEnabled"
                   class="btn-group btn-group-sm"
                   role="group"
                   aria-label="Chế độ tìm kiếm"
@@ -453,7 +488,7 @@ onMounted(async () => {
                   <button
                     type="button"
                     class="btn btn-outline-secondary"
-                    :class="{ active: searchMode === 'lexical' }"
+                    :class="{ active: searchModeDraft === 'lexical' }"
                     @click="setSearchMode('lexical')"
                   >
                     <i
@@ -464,8 +499,8 @@ onMounted(async () => {
                   <button
                     type="button"
                     class="btn btn-outline-secondary"
-                  :class="{ active: searchMode === 'hybrid' }"
-                    :disabled="!searchInput.trim()"
+                    :class="{ active: searchModeDraft === 'hybrid' }"
+                    :disabled="!searchDraft.trim()"
                     title="Tìm theo ý nghĩa và ngữ cảnh của câu"
                     @click="setSearchMode('hybrid')"
                   >
@@ -845,7 +880,9 @@ onMounted(async () => {
   border-color: rgb(119 177 202 / 24%);
   background: #06172a;
   color: #60dce8;
+  cursor: pointer;
 }
+.book-list-header button.catalog-search-icon:hover { border-color: #35cddd; background: #0d3a50; color: #a5f3fc; }
 
 .sort-select-wrap select {
   min-width: 9rem;

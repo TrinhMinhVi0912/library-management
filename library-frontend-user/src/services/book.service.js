@@ -20,6 +20,11 @@ const bookService = {
     return getData(response) || { newest: [], popular: [], topRated: [] };
   },
 
+  async getLoanPolicy() {
+    const response = await api.get('/books/loan-policy');
+    return getData(response) || null;
+  },
+
   async getPersonalRecommendations(params = {}, options = {}) {
     const response = await api.get('/books/recommendations', { params, ...options });
     return {

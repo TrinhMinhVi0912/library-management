@@ -4,6 +4,7 @@ import Swal from 'sweetalert2';
 import { useToast } from 'vue-toastification';
 import { getAdminForumModeration, rejectAdminForumHighRiskContent, reviewAdminForumContent } from '@/services/admin.service';
 
+const aiFeaturesEnabled = import.meta.env.VITE_AI_FEATURES_ENABLED === 'true';
 const toast = useToast();
 const items = ref([]);
 const loading = ref(false);
@@ -126,10 +127,18 @@ onMounted(loadItems);
       <div>
         <p class="eyebrow">CỘNG ĐỒNG ĐỘC GIẢ</p>
         <h1>Duyệt bài diễn đàn</h1>
-        <p class="subheading">Bài đăng của độc giả được AI sàng lọc và chờ nhân viên quyết định trước khi công khai.</p>
+        <p class="subheading">
+          Bài đăng của độc giả được đưa vào hàng chờ để nhân viên xem xét trước khi công khai.
+        </p>
       </div>
       <div class="header-actions">
-        <button class="btn btn-outline-danger" type="button" :disabled="loading || rejectingHighRisk || highRiskTotal === 0" @click="rejectAllHighRisk">
+        <button
+          v-if="aiFeaturesEnabled"
+          class="btn btn-outline-danger"
+          type="button"
+          :disabled="loading || rejectingHighRisk || highRiskTotal === 0"
+          @click="rejectAllHighRisk"
+        >
           <span v-if="rejectingHighRisk" class="spinner-border spinner-border-sm me-1" />
           <i v-else class="bi bi-shield-x me-1" aria-hidden="true" />
           Từ chối tất cả bài rủi ro cao ({{ highRiskTotal }})
@@ -140,7 +149,13 @@ onMounted(loadItems);
       </div>
     </header>
 
-      <div class="queue-summary"><i class="bi bi-hourglass-split" aria-hidden="true" /> {{ total }} nội dung đang chờ xem xét <span class="summary-risk">{{ highRiskTotal }} bài có điểm Toxic từ {{ (reviewThreshold * 100).toFixed(0) }}% trở lên</span></div>
+    <div class="queue-summary">
+      <i class="bi bi-hourglass-split" aria-hidden="true" />
+      {{ total }} nội dung đang chờ nhân viên xem xét
+      <span v-if="aiFeaturesEnabled" class="summary-risk">
+        {{ highRiskTotal }} bài có điểm Toxic từ {{ (reviewThreshold * 100).toFixed(0) }}% trở lên
+      </span>
+    </div>
 
     <section v-if="loading" class="state-card" aria-live="polite">
       <span class="spinner-border spinner-border-sm text-primary me-2" />Đang tải nội dung…
@@ -158,7 +173,7 @@ onMounted(loadItems);
         v-for="item in items"
         :key="`${item.targetType}-${item._id}`"
         class="moderation-card"
-        :class="{ 'is-high-risk': Number.isFinite(item.moderation?.score) && item.moderation.score >= reviewThreshold }"
+        :class="{ 'is-high-risk': aiFeaturesEnabled && Number.isFinite(item.moderation?.score) && item.moderation.score >= reviewThreshold }"
       >
         <header class="card-meta">
           <span class="type-chip"><i class="bi" :class="item.targetType === 'thread' ? 'bi-chat-square-text' : 'bi-reply'" aria-hidden="true" />{{ item.targetType === 'thread' ? 'Chủ đề mới' : 'Phản hồi' }}</span>
@@ -170,11 +185,11 @@ onMounted(loadItems);
         <footer class="card-footer">
           <div class="risk-info">
             <span
-              v-if="Number.isFinite(item.moderation?.score)"
+              v-if="aiFeaturesEnabled && Number.isFinite(item.moderation?.score)"
               class="score-chip"
               :class="{ 'score-chip-high': item.moderation.score >= reviewThreshold }"
             >Điểm Toxic: {{ (item.moderation.score * 100).toFixed(1) }}%<span v-if="item.moderation.score >= reviewThreshold" class="risk-label">Rủi ro cao</span></span>
-            <span>{{ item.moderation?.reason || 'Được chuyển đến hàng chờ kiểm tra thủ công' }}</span>
+            <span>{{ aiFeaturesEnabled ? (item.moderation?.reason || 'Được chuyển đến hàng chờ kiểm tra thủ công') : 'Chờ nhân viên xem xét' }}</span>
           </div>
           <div class="actions">
             <button class="btn btn-sm btn-outline-danger" :disabled="busyId === item._id" @click="review(item, 'reject')">Từ chối</button>

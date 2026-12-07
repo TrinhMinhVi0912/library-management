@@ -18,6 +18,7 @@ const router = useRouter();
 const toast = useToast();
 const authStore = useAuthStore();
 const cartStore = useCartStore();
+const aiFeaturesEnabled = import.meta.env.VITE_AI_FEATURES_ENABLED === 'true';
 const homeBooks = ref({ newest: [], popular: [], topRated: [], recommended: [] });
 const featuredNewBook = computed(() => homeBooks.value.newest[0] || null);
 const supportingNewBooks = computed(() => homeBooks.value.newest.slice(1, 5));
@@ -74,6 +75,7 @@ async function loadHome() {
 }
 
 async function openRecommendations() {
+  if (!aiFeaturesEnabled) return;
   recommendationPanelOpen.value = true;
   if (!authStore.isAuthenticated || authStore.role !== 'reader') {
     router.push({ name: 'login', query: { redirect: '/' } });
@@ -157,7 +159,7 @@ function submitSearch() {
   if (!query) return;
   router.push({
     name: 'books',
-    query: { q: query, ...(semanticSearchEnabled.value ? { mode: 'hybrid' } : {}) },
+    query: { q: query, ...(aiFeaturesEnabled && semanticSearchEnabled.value ? { mode: 'hybrid' } : {}) },
   });
 }
 
@@ -366,7 +368,10 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
             />Tìm sách
           </button>
         </form>
-        <label class="home-semantic-toggle">
+        <label
+          v-if="aiFeaturesEnabled"
+          class="home-semantic-toggle"
+        >
           <input
             v-model="semanticSearchEnabled"
             type="checkbox"
@@ -397,7 +402,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
         </div>
       </div>
       <button
-        v-if="authStore.isAuthenticated && authStore.role === 'reader'"
+        v-if="aiFeaturesEnabled && authStore.isAuthenticated && authStore.role === 'reader'"
         type="button"
         class="home-recommendation-trigger"
         aria-haspopup="dialog"
@@ -879,7 +884,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
   <Teleport to="body">
     <Transition name="recommendation-drawer">
       <div
-        v-if="recommendationPanelOpen"
+        v-if="aiFeaturesEnabled && recommendationPanelOpen"
         class="recommendation-backdrop"
         @click.self="closeRecommendations"
         @keydown="handleRecommendationKeydown"

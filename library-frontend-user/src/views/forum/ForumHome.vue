@@ -243,7 +243,7 @@ onMounted(() => {
                   class="card h-100 p-3 rounded-3 border bg-white shadow-sm category-card text-decoration-none transition"
                 >
                   <div class="d-flex align-items-start gap-3">
-                    <div class="category-icon-wrap rounded-3 p-2.5 bg-light flex-shrink-0">
+                    <div class="category-icon-wrap rounded-circle bg-light flex-shrink-0">
                       <i
                         :class="[getCategoryIcon(cat), 'fs-4']"
                         aria-hidden="true"
@@ -469,7 +469,7 @@ onMounted(() => {
 .forum-home-page {
   min-height: 100vh;
   background: radial-gradient(ellipse at 50% 0%, rgb(13 61 83 / 30%), transparent 42%), #041321;
-  color: #d5e8f1;
+  color: #e0eff6;
 }
 
 .forum-hero {
@@ -491,56 +491,71 @@ onMounted(() => {
 }
 
 .forum-hero .text-white-50 {
-  color: #b3c8d5 !important;
+  color: #c0d4df !important;
 }
 
 .forum-home-page :deep(.card) {
-  border-color: rgb(119 177 202 / 18%) !important;
-  background: #081d31 !important;
-  color: #d5e8f1;
-  box-shadow: 0 0.5rem 1.5rem rgb(0 8 20 / 18%) !important;
+  border-color: rgb(111 190 215 / 25%) !important;
+  background: #0c293f !important;
+  color: #e0eff6;
+  box-shadow: 0 0.5rem 1.5rem rgb(0 8 20 / 22%) !important;
 }
 
 .forum-home-page h2,
 .forum-home-page h3 { color: #edf7fb !important; }
-.forum-home-page .category-icon-wrap { background: #10334a !important; color: #65dfe9; }
+.forum-home-page .category-icon-wrap { display: grid; width: 2.5rem; height: 2.5rem; place-items: center; border: 1px solid rgb(89 211 226 / 20%); background: #16405a !important; color: #69e2eb; box-shadow: none !important; }
+.forum-home-page .category-icon-wrap > i { display: block; color: #69e2eb !important; filter: none !important; text-shadow: none !important; box-shadow: none !important; }
+.forum-home-page .category-icon-wrap > i::before { text-shadow: none !important; filter: none !important; }
 .forum-home-page .category-card { transition: border-color 160ms ease, transform 160ms ease; }
 .forum-home-page .category-card:hover { border-color: #35cddd !important; transform: translateY(-2px); }
 .forum-home-page .category-card:hover .category-title { color: #72e5ed !important; }
 .forum-home-page .text-secondary,
-.forum-home-page .text-muted { color: #9eb4c3 !important; }
-.forum-home-page .forum-tabs .nav-link { color: #b9cfdb; }
-.forum-home-page .forum-tabs .nav-link:hover { background: #10334a; color: #edf7fb; }
-.forum-home-page .forum-tabs .nav-link.active { background: #087d91; color: #fff; }
+.forum-home-page .text-muted { color: #b0c7d4 !important; }
+.forum-home-page .forum-tabs .nav-link { color: #c0d6e1; }
+.forum-home-page .forum-tabs .nav-link:hover { background: #16405a; color: #f1fbff; }
+.forum-home-page .forum-tabs .nav-link.active { background: #087f96; color: #fff; box-shadow: 0 4px 14px rgb(8 127 150 / 24%); }
 .forum-home-page .input-group-text,
-.forum-home-page .form-control { border-color: rgb(119 177 202 / 24%); background: #06172a !important; color: #e6f4fb; }
+.forum-home-page .form-control { border-color: rgb(111 190 215 / 30%); background: #092238 !important; color: #effaff; }
+.forum-home-page .input-group-text { border-color: rgb(111 190 215 / 30%); background: #12364e !important; }
 .forum-home-page .input-group-text { color: #60dce8 !important; }
-.forum-home-page .form-control::placeholder { color: #91aaba; }
-.forum-home-page .btn-light { border-color: rgb(119 177 202 / 24%); background: #10334a; color: #c7dbe7; }
-.forum-home-page .btn-outline-light { border-color: rgb(119 177 202 / 45%); color: #d5e8f1; }
-.forum-home-page .btn-outline-light:hover { border-color: #35cddd; background: #103a50; color: #8cecf1; }
+.forum-home-page .form-control::placeholder { color: #a6bfcd; }
+.forum-home-page .btn-light { border-color: rgb(111 190 215 / 30%); background: #16405a; color: #e0eff6; }
+.forum-home-page .btn-outline-light { border-color: rgb(132 202 222 / 48%); color: #e4f4fa; }
+.forum-home-page .btn-outline-light:hover { border-color: #35cddd; background: #16445c; color: #9af1f3; }
+.forum-home-page .btn-outline-primary { border-color: #2aa8bd; color: #75e3ed; }
+.forum-home-page .btn-outline-primary:hover { border-color: #43d0dc; background: #154258; color: #e6fdff; }
 .forum-home-page .btn-primary { border-color: #0b91a4; background: #0b91a4; color: #fff; }
 .forum-home-page .btn-primary:hover { border-color: #16adbf; background: #16adbf; }
-.forum-home-page :deep(.thread-item) { border-color: rgb(119 177 202 / 18%) !important; background: #091f33 !important; color: #d5e8f1; }
+.forum-home-page :deep(.thread-item) { border-color: rgb(111 190 215 / 25%) !important; background: linear-gradient(135deg, #0e2e45, #0b263b) !important; color: #e0eff6; box-shadow: 0 6px 18px rgb(0 8 20 / 20%); }
+.forum-home-page :deep(.thread-item:hover) { border-color: rgb(63 211 224 / 52%) !important; }
 .forum-home-page :deep(.thread-link) { color: #edf7fb !important; }
 .forum-home-page :deep(.thread-link:hover) { color: #65dfe9 !important; }
 .forum-home-page :deep(.thread-preview),
-.forum-home-page :deep(.thread-meta) { color: #a9bfce !important; }
-.forum-home-page :deep(.thread-item .thread-author-name) { color: #d5e8f1 !important; }
-.forum-home-page :deep(.thread-item .thread-meta .text-muted) { color: #89a6b7 !important; }
+.forum-home-page :deep(.thread-meta) { color: #b4cbd7 !important; }
+.forum-home-page :deep(.thread-item .thread-author-name) { color: #e0eff6 !important; }
+.forum-home-page :deep(.thread-item .thread-meta .text-muted) { color: #a3bfce !important; }
 .forum-home-page :deep(.thread-item .category-badge),
-.forum-home-page :deep(.thread-item .associated-book-pill) { border-color: rgb(119 177 202 / 24%) !important; background: #10334a !important; color: #c7dbe7 !important; }
+.forum-home-page :deep(.thread-item .associated-book-pill) { border-color: rgb(111 190 215 / 28%) !important; background: #16405a !important; color: #d9edf5 !important; }
+.forum-home-page :deep(.thread-item .badge.bg-light) { border: 1px solid rgb(111 190 215 / 25%) !important; background: #16405a !important; color: #d7eaf2 !important; }
 .forum-home-page :deep(.thread-item .associated-book-pill strong),
-.forum-home-page :deep(.thread-item .associated-book-pill .text-secondary) { color: #b9cfdb !important; }
-.forum-home-page :deep(.avatar-fallback) { border-color: rgb(119 177 202 / 22%) !important; background: #10334a !important; color: #72e5ed !important; }
+.forum-home-page :deep(.thread-item .associated-book-pill .text-secondary) { color: #d0e4ed !important; }
+.forum-home-page :deep(.avatar-fallback) { border-color: rgb(111 190 215 / 28%) !important; background: #16405a !important; color: #87eaf0 !important; }
 .forum-home-page :deep(.interaction-btn),
-.forum-home-page :deep(.interaction-badge) { border-color: rgb(119 177 202 / 20%); background: #0c2940; color: #b9cfdb; }
-.forum-home-page :deep(.placeholder) { background-color: #14344e !important; }
+.forum-home-page :deep(.interaction-badge) { box-shadow: none; }
+.forum-home-page :deep(.reply-btn) { border: 1px solid #b8d2f4 !important; background: #dbeafe !important; color: #173f78 !important; }
+.forum-home-page :deep(.reply-btn .icon-stat) { color: #173f78 !important; }
+.forum-home-page :deep(.like-btn) { border: 1px solid #f2b8bf !important; background: #fde8ea !important; color: #c6283d !important; }
+.forum-home-page :deep(.like-btn .icon-stat) { color: #d6283d !important; }
+.forum-home-page :deep(.like-btn.is-liked) { border-color: #d6283d !important; background: #d6283d !important; color: #fff !important; }
+.forum-home-page :deep(.like-btn.is-liked .icon-stat) { color: #fff !important; }
+.forum-home-page :deep(.view-badge) { border: 1px solid #cbd5df !important; background: #e2e8f0 !important; color: #111827 !important; }
+.forum-home-page :deep(.view-badge .icon-stat) { color: #111827 !important; }
+.forum-home-page :deep(.placeholder) { background-color: #1b4058 !important; }
 .forum-home-page :deep(.empty-state h2) { color: #edf7fb !important; }
 .forum-home-page :deep(.empty-state-icon) { color: #61dce8 !important; }
-.forum-home-page :deep(.page-link) { border-color: rgb(119 177 202 / 20%); background: #081d31; color: #b9cfdb; }
+.forum-home-page :deep(.page-link) { border-color: rgb(111 190 215 / 25%); background: #0c293f; color: #d0e4ed; }
 .forum-home-page :deep(.page-item.active .page-link) { border-color: #20bfd0; background: #0d8299; color: #fff; }
-.forum-home-page :deep(.page-item.disabled .page-link) { background: #06172a; color: #60798a; }
+.forum-home-page :deep(.page-item.disabled .page-link) { background: #092238; color: #8aa4b3; }
 
 .fs-xs {
   font-size: 0.75rem;
@@ -551,8 +566,8 @@ onMounted(() => {
 }
 
 .category-card {
-  border-color: rgb(119 177 202 / 18%) !important;
-  background: #081d31 !important;
+  border-color: rgb(111 190 215 / 25%) !important;
+  background: linear-gradient(145deg, #103149, #0d2a40) !important;
 }
 
 .line-clamp-2 {

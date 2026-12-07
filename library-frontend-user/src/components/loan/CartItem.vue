@@ -28,8 +28,12 @@ const authorsText = computed(() => {
 
 const isAvailable = computed(() => {
   if (!book.value || book.value.status !== 'active') return false;
-  if (props.item.available === false) return false;
+  if (typeof props.item.available === 'boolean') return props.item.available;
   return Number(book.value.availableCopies || 0) > 0;
+});
+
+const isHeldForReader = computed(() => {
+  return isAvailable.value && Number(book.value.availableCopies || 0) <= 0;
 });
 
 const bookLink = computed(() => {
@@ -137,7 +141,7 @@ const bookLink = computed(() => {
 
           <span class="text-muted opacity-50">|</span>
 
-          <!-- Trạng thái còn / hết sách -->
+          <!-- Trạng thái tồn kho hoặc bản đang được giữ riêng -->
           <div
             v-if="isAvailable"
             class="d-inline-flex align-items-center"
@@ -145,7 +149,7 @@ const bookLink = computed(() => {
             <StatusBadge
               type="book"
               status="available"
-              :label="`Còn ${book.availableCopies} bản`"
+              :label="isHeldForReader ? 'Đang giữ cho bạn' : `Còn ${book.availableCopies} bản`"
             />
           </div>
           <div

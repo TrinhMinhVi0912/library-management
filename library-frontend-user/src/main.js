@@ -5,11 +5,15 @@ import 'bootstrap-icons/font/bootstrap-icons.css';
 import 'vue-toastification/dist/index.css';
 import '@/assets/styles/main.scss';
 import '@/assets/styles/auth-ocean.scss';
+import '@/assets/styles/light-theme.scss';
 import App from '@/App.vue';
 import router from '@/router';
 import { pinia } from '@/stores/pinia';
 import { useAuthStore } from '@/stores/auth.store';
 import { configureApiAuth } from '@/services/api.service';
+import { initializeTheme } from '@/stores/theme.store';
+
+initializeTheme();
 
 const app = createApp(App);
 

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useToast } from 'vue-toastification';
 import SearchBar from '@/components/common/SearchBar.vue';
 import NotificationBell from '@/components/common/NotificationBell.vue';
+import ThemeToggle from '@/components/common/ThemeToggle.vue';
 import { useAuthStore } from '@/stores/auth.store';
 import { formatMoney } from '@/utils/format';
 
@@ -148,6 +149,7 @@ async function logout() {
           </div>
 
           <div class="account-actions">
+            <ThemeToggle :show-label="false" />
             <RouterLink
               class="nav-action cart-action position-relative"
               :class="{ 'has-fine-debt': hasFineDebt }"

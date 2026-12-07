@@ -32,6 +32,7 @@ const relatedBooks = ref([]);
 const reviews = ref([]);
 const reviewMeta = ref(null);
 const bookThreads = ref([]);
+const loanPolicy = ref(null);
 const isHeldForCurrentReader = ref(false);
 const loadingBookThreads = ref(false);
 const loading = ref(true);
@@ -77,6 +78,7 @@ async function loadBookData(slugOrId) {
   imageFailed.value = false;
   isExpandedDesc.value = false;
   isHeldForCurrentReader.value = false;
+  loanPolicy.value = null;
 
   try {
     const bookData = await bookService.getBookByIdOrSlug(slugOrId);
@@ -98,6 +100,7 @@ async function loadBookData(slugOrId) {
       fetchReviews(bookData._id),
       fetchBookThreads(bookData._id),
       fetchHeldReservation(bookData._id),
+      fetchLoanPolicy(),
     ]);
   } catch (err) {
     // Nếu lỗi 404 (Không tìm thấy sách) -> chuyển hướng Not Found
@@ -108,6 +111,14 @@ async function loadBookData(slugOrId) {
     error.value = err?.response?.data?.message || err?.message || 'Không thể tải thông tin sách';
   } finally {
     loading.value = false;
+  }
+}
+
+async function fetchLoanPolicy() {
+  try {
+    loanPolicy.value = await bookService.getLoanPolicy();
+  } catch {
+    loanPolicy.value = null;
   }
 }
 
@@ -618,20 +629,36 @@ onMounted(() => {
               </div>
 
               <!-- Ghi chú quy định mượn sách -->
-              <div class="borrow-rules-note bg-light rounded p-2.5 small text-muted">
+              <div
+                v-if="loanPolicy"
+                class="borrow-rules-note bg-light rounded p-2.5 small text-muted"
+              >
+                <div class="d-flex align-items-start gap-2 mb-1.5">
+                  <i
+                    class="bi bi-collection text-primary mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span>Tối đa <strong>{{ loanPolicy.maxBooksPerLoan }} cuốn</strong> trong một lần mượn.</span>
+                </div>
                 <div class="d-flex align-items-start gap-2 mb-1.5">
                   <i
                     class="bi bi-info-circle text-primary mt-0.5"
                     aria-hidden="true"
                   />
-                  <span>Thời hạn mượn: <strong>14 ngày</strong> (hỗ trợ gia hạn online).</span>
+                  <span>
+                    Thời hạn mượn: <strong>{{ loanPolicy.loanDays }} ngày</strong>
+                    <template v-if="loanPolicy.maxRenewals > 0">
+                      (có thể gia hạn online tối đa {{ loanPolicy.maxRenewals }} lần, mỗi lần {{ loanPolicy.renewDays }} ngày).
+                    </template>
+                    <template v-else>(không hỗ trợ gia hạn online).</template>
+                  </span>
                 </div>
                 <div class="d-flex align-items-start gap-2">
                   <i
                     class="bi bi-shield-check text-success mt-0.5"
                     aria-hidden="true"
                   />
-                  <span>Giữ sách tại quầy trong <strong>24 giờ</strong> sau khi đơn duyệt.</span>
+                  <span>Giữ sách tại quầy trong <strong>{{ loanPolicy.pickupHoldDays }} ngày</strong> sau khi đơn được duyệt.</span>
                 </div>
               </div>
             </aside>

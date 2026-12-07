@@ -5,6 +5,7 @@ import AppFooter from '@/components/common/AppFooter.vue';
 import AppNavbar from '@/components/common/AppNavbar.vue';
 import RealtimeToast from '@/components/common/RealtimeToast.vue';
 import ChatbotWidget from '@/components/common/ChatbotWidget.vue';
+import ThemeToggle from '@/components/common/ThemeToggle.vue';
 import { useAuthStore } from '@/stores/auth.store';
 import { useCartStore } from '@/stores/cart.store';
 import { useNotificationStore } from '@/stores/notification.store';
@@ -13,6 +14,7 @@ const auth = useAuthStore();
 const cartStore = useCartStore();
 const notificationStore = useNotificationStore();
 const currentRoute = useRoute();
+const aiFeaturesEnabled = import.meta.env.VITE_AI_FEATURES_ENABLED === 'true';
 const isAuthRoute = computed(() => ['login', 'register', 'forgot-password', 'reset-password'].includes(currentRoute.name));
 
 onMounted(async () => {
@@ -46,21 +48,26 @@ watch(
     class="public-layout"
     :class="{ 'public-layout--auth': isAuthRoute }"
   >
-    <RouterLink
+    <div
       v-if="isAuthRoute"
-      :to="{ name: 'home' }"
-      class="auth-home-link"
-      aria-label="Quay về trang chủ"
+      class="auth-page-actions"
     >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        fill="none"
+      <RouterLink
+        :to="{ name: 'home' }"
+        class="auth-home-link"
+        aria-label="Quay về trang chủ"
       >
-        <path d="M19 12H5m0 0 7 7m-7-7 7-7" />
-      </svg>
-      <span>Về trang chủ</span>
-    </RouterLink>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <path d="M19 12H5m0 0 7 7m-7-7 7-7" />
+        </svg>
+        <span>Về trang chủ</span>
+      </RouterLink>
+      <ThemeToggle />
+    </div>
     <AppNavbar
       v-if="!isAuthRoute"
       :cart-count="cartStore.count"
@@ -83,7 +90,7 @@ watch(
     </main>
     <AppFooter v-if="!isAuthRoute" />
     <RealtimeToast />
-    <ChatbotWidget v-if="!isAuthRoute" />
+    <ChatbotWidget v-if="aiFeaturesEnabled && !isAuthRoute" />
   </div>
 </template>
 
@@ -109,11 +116,17 @@ watch(
   min-height: 100vh;
 }
 
-.auth-home-link {
+.auth-page-actions {
   position: fixed;
   z-index: 20;
   top: 1.25rem;
   left: max(1.25rem, calc((100vw - 84rem) / 2));
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+}
+
+.auth-home-link {
   display: inline-flex;
   min-height: 2.75rem;
   align-items: center;
@@ -179,9 +192,12 @@ watch(
 }
 
 @media (max-width: 600px) {
-  .auth-home-link {
+  .auth-page-actions {
     top: .75rem;
     left: .75rem;
+  }
+
+  .auth-home-link {
     min-height: 2.5rem;
     padding: .45rem .75rem;
     font-size: .82rem;

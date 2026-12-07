@@ -1,0 +1,1682 @@
+/*
+ * Bảng màu chế độ sáng (Light Mode) cho library-frontend-user.
+ * Chế độ tối (Dark Mode) vẫn là mặc định và giữ nguyên không bị ảnh hưởng.
+ *
+ * Hệ màu chế độ sáng:
+ * - Nền chủ đạo (Xanh dương nhạt): #edf5ff / #ffffff / #e5f0fc
+ * - Màu chủ đạo 1 (Sky Blue): #2b7de9 (hover: #1d64c8, soft: #e0efff)
+ * - Màu chủ đạo 2 (Ocean Teal): #0d9488 (hover: #0f766e, soft: #dff7f4)
+ * - Màu nhấn mạnh (Accents):
+ *   + Warm Amber (đánh giá sao, xếp hạng, nhãn nổi bật): #d97706 (soft: #fef3c7)
+ *   + Coral Rose (yêu thích, thông báo chưa đọc, cảnh báo/xóa): #e11d48 (soft: #ffe4e6)
+ *   + Emerald (còn sách, thành công, giữ chỗ): #15803d (soft: #dcfce7)
+ *   + Indigo (gợi ý AI, tìm kiếm ngữ nghĩa, trợ lý chatbot): #4f46e5 (soft: #eef2ff)
+ */
+
+html[data-theme='light'] {
+  color-scheme: light;
+
+  /* Nền & bề mặt xanh dương nhạt */
+  --reader-bg: #edf5ff;
+  --reader-bg-elevated: #f7fbff;
+  --reader-surface: #ffffff;
+  --reader-surface-soft: #e6f0fc;
+  --reader-surface-muted: #f2f7fe;
+  --reader-border: #c5daf2;
+  --reader-border-strong: #9abce4;
+  --reader-shadow: 0 10px 28px rgb(30 74 126 / 8%);
+  --reader-shadow-hover: 0 14px 32px rgb(30 74 126 / 13%);
+
+  /* Văn bản */
+  --reader-text-strong: #0f253d;
+  --reader-text: #183653;
+  --reader-muted: #4f6b88;
+  --reader-placeholder: #738da8;
+
+  /* Màu chủ đạo 1: Xanh dương sáng (Sky Blue) */
+  --reader-primary: #2b7de9;
+  --reader-primary-hover: #1d64c8;
+  --reader-primary-soft: #e0efff;
+  --reader-primary-border: #93c5fd;
+
+  /* Màu chủ đạo 2: Xanh ngọc biển (Ocean Teal) */
+  --reader-secondary: #0d9488;
+  --reader-secondary-hover: #0f766e;
+  --reader-secondary-soft: #dff7f4;
+  --reader-secondary-border: #7fd4ca;
+
+  /* Các màu nhấn mạnh (Accents) */
+  --reader-accent-warm: #d97706;
+  --reader-accent-warm-text: #b45309;
+  --reader-accent-warm-soft: #fef3c7;
+  --reader-accent-warm-border: #fcd34d;
+
+  --reader-accent-coral: #e11d48;
+  --reader-accent-coral-hover: #be123c;
+  --reader-accent-coral-soft: #ffe4e6;
+  --reader-accent-coral-border: #fda4af;
+
+  --reader-accent-emerald: #15803d;
+  --reader-accent-emerald-soft: #dcfce7;
+  --reader-accent-emerald-border: #86efac;
+
+  --reader-accent-indigo: #4f46e5;
+  --reader-accent-indigo-hover: #4338ca;
+  --reader-accent-indigo-soft: #eef2ff;
+  --reader-accent-indigo-border: #c7d2fe;
+
+  /* Bootstrap tokens */
+  --bs-body-bg: var(--reader-bg);
+  --bs-body-color: var(--reader-text);
+  --bs-border-color: var(--reader-border);
+  --bs-primary: var(--reader-primary);
+  --bs-link-color: var(--reader-primary);
+  --bs-link-hover-color: var(--reader-primary-hover);
+}
+
+/* ============================================================================
+ * 1. Nền tổng thể & khung trang (ghi đè cả ::before và gradient tối)
+ * ============================================================================ */
+html[data-theme='light'] body,
+html[data-theme='light'] .public-layout,
+html[data-theme='light'] .public-main {
+  background: var(--reader-bg) !important;
+  color: var(--reader-text);
+}
+
+html[data-theme='light'] #main-content :is(
+  .home-page,
+  .book-list-shell,
+  .book-detail-view,
+  .author-detail-view,
+  .about-page,
+  .forum-home-page,
+  .forum-category-page,
+  .thread-detail-page,
+  .thread-new-page,
+  .my-forum-page,
+  .cart-view,
+  .my-fines-view,
+  .my-reservations-page,
+  .my-reviews-page,
+  .profile-page,
+  .my-loans-page,
+  .my-shelves-page,
+  .notifications-page,
+  .not-found-page,
+  .forbidden-page,
+  .placeholder-shell
+) {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgb(43 125 233 / 9%), transparent 46%),
+    radial-gradient(ellipse at 85% 12%, rgb(13 148 136 / 7%), transparent 38%),
+    var(--reader-bg) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content :is(
+  .about-page,
+  .placeholder-shell,
+  .forbidden-page,
+  .not-found-page,
+  .my-forum-page,
+  .cart-view,
+  .my-fines-view,
+  .my-loans-page,
+  .my-reservations-page,
+  .my-reviews-page,
+  .my-shelves-page,
+  .profile-page
+)::before {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgb(43 125 233 / 9%), transparent 46%),
+    var(--reader-bg) !important;
+}
+
+/* ============================================================================
+ * 2. Header, Navbar, Account Menu, Notification Bell & Footer
+ * ============================================================================ */
+html[data-theme='light'] #app .public-header {
+  border-bottom: 1px solid var(--reader-border) !important;
+  background: rgb(247 251 255 / 95%) !important;
+  color: var(--reader-text) !important;
+  box-shadow: 0 4px 18px rgb(30 74 126 / 6%);
+  backdrop-filter: blur(10px);
+}
+
+html[data-theme='light'] #app .public-header :is(.navbar, .public-navbar) {
+  background: transparent !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #app .public-header .library-brand {
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #app .public-header .brand-mark {
+  border-color: var(--reader-secondary-border) !important;
+  background: linear-gradient(135deg, var(--reader-primary-soft), var(--reader-secondary-soft)) !important;
+  color: var(--reader-secondary) !important;
+  box-shadow: 0 4px 12px rgb(13 148 136 / 14%) !important;
+}
+
+html[data-theme='light'] #app .public-header :is(.nav-link, .nav-action, .account-trigger) {
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #app .public-header :is(.nav-link:hover, .nav-action:hover, .account-trigger:hover) {
+  color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #app .public-header .nav-link.router-link-active {
+  color: var(--reader-primary) !important;
+  font-weight: 700;
+}
+
+html[data-theme='light'] #app .public-header .navbar-toggler {
+  border-color: var(--reader-border-strong) !important;
+}
+
+html[data-theme='light'] #app .public-header .navbar-toggler-icon {
+  filter: none !important;
+}
+
+html[data-theme='light'] #app .public-header .navbar-search-form {
+  background: transparent !important;
+  border: 0 !important;
+}
+
+html[data-theme='light'] #app .public-header :is(.search-scope, .quick-search .form-control, .quick-search .input-group-text) {
+  border-color: var(--reader-border) !important;
+  background-color: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #app .public-header .quick-search .input-group-text {
+  color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #app .public-header .navbar-search-form .form-control::placeholder {
+  color: var(--reader-placeholder) !important;
+}
+
+html[data-theme='light'] #app .public-header .count-badge {
+  background: var(--reader-accent-coral) !important;
+  color: #ffffff !important;
+}
+
+html[data-theme='light'] #app .public-header .cart-action .count-badge {
+  background: var(--reader-primary) !important;
+  color: #ffffff !important;
+}
+
+html[data-theme='light'] #app .public-header .fine-debt-indicator {
+  box-shadow: 0 0 0 2px var(--reader-bg-elevated) !important;
+}
+
+html[data-theme='light'] #app .public-header .bell-trigger {
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #app .public-header .bell-trigger i {
+  color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #app .public-header .bell-trigger:hover,
+html[data-theme='light'] #app .public-header .bell-trigger.is-active {
+  background-color: var(--reader-primary-soft) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #app .public-header .bell-trigger:hover i,
+html[data-theme='light'] #app .public-header .bell-trigger.is-active i {
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #app .public-header .account-avatar {
+  border: 1px solid var(--reader-primary-border);
+  background: linear-gradient(135deg, var(--reader-primary-soft), var(--reader-secondary-soft)) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #app .public-header .account-menu-panel {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+  box-shadow: 0 14px 36px rgb(24 54 83 / 14%) !important;
+}
+
+html[data-theme='light'] #app .public-header .account-summary {
+  border-bottom-color: var(--reader-border) !important;
+}
+
+html[data-theme='light'] #app .public-header .account-summary strong {
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #app .public-header .account-summary span {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #app .public-header .account-menu-panel a {
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #app .public-header .account-menu-panel a:hover {
+  background: var(--reader-primary-soft) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #app .public-header .account-menu-panel .account-logout {
+  border-top-color: var(--reader-border) !important;
+  color: var(--reader-accent-coral) !important;
+}
+
+html[data-theme='light'] #app .public-header .account-menu-panel .account-logout:hover {
+  background: var(--reader-accent-coral-soft) !important;
+  color: var(--reader-accent-coral-hover) !important;
+}
+
+/* Notification Dropdown */
+html[data-theme='light'] #app .public-header .notification-dropdown {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+  box-shadow: 0 14px 36px rgb(24 54 83 / 14%) !important;
+}
+
+html[data-theme='light'] #app .public-header .notification-dropdown :is(.dropdown-header, .dropdown-footer) {
+  border-color: var(--reader-border) !important;
+  background-color: var(--reader-surface-muted) !important;
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #app .public-header .notification-dropdown :is(.btn-mark-all, .btn-view-all) {
+  color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #app .public-header .notification-dropdown .btn-mark-all:hover {
+  background-color: var(--reader-primary-soft) !important;
+}
+
+/* Footer */
+html[data-theme='light'] #app .public-footer {
+  border-top: 1px solid var(--reader-border) !important;
+  background: var(--reader-bg-elevated) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #app .public-footer .footer-heading {
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #app .public-footer .footer-copy {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #app .public-footer .footer-bottom {
+  border-top-color: var(--reader-border) !important;
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #app .public-footer .footer-links a {
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #app .public-footer .footer-links a:hover {
+  color: var(--reader-primary) !important;
+}
+
+/* ============================================================================
+ * 3. Thành phần dùng chung trong .public-main (Card, Text, Form, Button, Tabs...)
+ * ============================================================================ */
+html[data-theme='light'] #main-content :is(
+  .card,
+  .thread-item,
+  .category-card,
+  .book-card,
+  .book-row,
+  .cart-item,
+  .cart-summary-card,
+  .loan-card,
+  .reservation-card,
+  .review-container,
+  .review-item,
+  .notification-item,
+  .fine-card,
+  .stat-card,
+  .profile-sidebar-card,
+  .book-filter-panel,
+  .post-editor,
+  .empty-state,
+  .forum-tabs,
+  .dropdown-menu,
+  .modal-content,
+  .offcanvas,
+  .book-list-header,
+  .author-profile-card,
+  .about-card,
+  .about-contact,
+  .forbidden-card,
+  .not-found-card,
+  .placeholder-card,
+  .inline-edit-card,
+  .skeleton-card,
+  .home-surface,
+  .home-featured-book,
+  .home-new-book-card,
+  .home-popular-card,
+  .home-category-card,
+  .home-suggestions,
+  .home-category-skeleton
+) {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+  box-shadow: var(--reader-shadow) !important;
+}
+
+html[data-theme='light'] #main-content :is(.card-header, .card-footer, .loan-card-header) {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface-muted) !important;
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #main-content :is(.card-body, .loan-card-body) {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content .list-group-item {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content .list-group-item:hover {
+  background: var(--reader-surface-muted) !important;
+}
+
+html[data-theme='light'] #main-content :is(.bg-light, .bg-light-subtle, .bg-body-tertiary, .loan-policy-box) {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface-muted) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content .bg-white {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content :is(.border-top, .border-bottom, .border-start, .border-end) {
+  border-color: var(--reader-border) !important;
+}
+
+/* Tiêu đề & chữ chính */
+html[data-theme='light'] #main-content :is(
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  .card-title,
+  .book-title,
+  .book-card-title,
+  .book-row-title,
+  .thread-link,
+  .thread-author-name,
+  .page-title,
+  .category-title,
+  .rating-stars-value,
+  .rating-number,
+  .reservation-title,
+  .shelf-title,
+  .empty-state h2,
+  .cart-item h3 a,
+  .review-book-header .book-title,
+  .text-body,
+  .text-dark,
+  .text-white:not(.badge):not(.btn):not(.status-badge),
+  .text-light:not(.badge):not(.btn):not(.status-badge)
+) {
+  color: var(--reader-text-strong) !important;
+  text-shadow: none !important;
+}
+
+html[data-theme='light'] #main-content :is(
+  .book-card-title:hover,
+  .book-row-title:hover,
+  .thread-link:hover,
+  .reservation-title:hover,
+  .hover-primary:hover
+) {
+  color: var(--reader-primary) !important;
+}
+
+/* Chữ phụ / muted */
+html[data-theme='light'] #main-content :is(
+  .text-secondary,
+  .text-muted,
+  .thread-preview,
+  .thread-meta,
+  .thread-stats,
+  .book-author,
+  .book-card-author,
+  .book-row-author,
+  .rating-stars-count,
+  .borrow-rules-note,
+  .breadcrumb-item,
+  .breadcrumb-item.active,
+  .breadcrumb-line,
+  .placeholder-description,
+  .not-found-description,
+  .form-text,
+  .form-label
+) {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #main-content :is(.breadcrumb-item a, .breadcrumb-line a, .text-primary, .btn-link:not(.text-danger)) {
+  color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #main-content :is(.breadcrumb-item a:hover, .breadcrumb-line a:hover, .btn-link:not(.text-danger):hover) {
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .breadcrumb-item + .breadcrumb-item::before {
+  color: var(--reader-border-strong) !important;
+}
+
+html[data-theme='light'] #main-content .text-danger,
+html[data-theme='light'] #main-content .invalid-feedback {
+  color: var(--reader-accent-coral) !important;
+}
+
+html[data-theme='light'] #main-content .text-success {
+  color: var(--reader-accent-emerald) !important;
+}
+
+html[data-theme='light'] #main-content .text-info {
+  color: var(--reader-secondary) !important;
+}
+
+/* Inputs, Selects, Checkboxes */
+html[data-theme='light'] #main-content :is(
+  .form-control,
+  .form-select,
+  textarea,
+  input:not([type='checkbox']):not([type='radio']),
+  .input-group-text,
+  .search-input,
+  select
+) {
+  border-color: var(--reader-border) !important;
+  background-color: var(--reader-surface) !important;
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #main-content :is(.form-control, .form-select, textarea, input, select)::placeholder {
+  color: var(--reader-placeholder) !important;
+  opacity: 1;
+}
+
+html[data-theme='light'] #main-content :is(.form-control:focus, .form-select:focus, textarea:focus) {
+  border-color: var(--reader-primary) !important;
+  box-shadow: 0 0 0 0.2rem rgb(43 125 233 / 18%) !important;
+}
+
+html[data-theme='light'] #main-content .input-group-text,
+html[data-theme='light'] #main-content .catalog-search-icon {
+  background-color: var(--reader-surface-muted) !important;
+  color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] .public-main button.catalog-search-icon:hover {
+  border-color: var(--reader-primary-border) !important;
+  background-color: var(--reader-primary-soft) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .form-check-label {
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content .form-check-input {
+  border-color: var(--reader-border-strong) !important;
+  background-color: var(--reader-surface) !important;
+}
+
+html[data-theme='light'] #main-content .form-check-input:checked {
+  border-color: var(--reader-primary) !important;
+  background-color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #main-content .btn-close {
+  filter: none !important;
+}
+
+/* Nút bấm (Primary 1 = Sky Blue, Primary 2 = Ocean Teal, Accents = Coral) */
+html[data-theme='light'] #main-content :is(.btn-primary, .page-item.active .page-link) {
+  border-color: var(--reader-primary) !important;
+  background: linear-gradient(105deg, var(--reader-primary), #1e96d8) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px rgb(43 125 233 / 22%);
+}
+
+html[data-theme='light'] #main-content :is(.btn-primary:hover, .page-item.active .page-link:hover) {
+  border-color: var(--reader-primary-hover) !important;
+  background: linear-gradient(105deg, var(--reader-primary-hover), #157fb8) !important;
+  color: #ffffff !important;
+}
+
+html[data-theme='light'] #main-content .btn-outline-primary {
+  border-color: var(--reader-primary-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .btn-outline-primary:hover,
+html[data-theme='light'] #main-content .btn-outline-primary.active {
+  border-color: var(--reader-primary) !important;
+  background: var(--reader-primary-soft) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #main-content :is(.btn-outline-secondary, .btn-light, .btn-white, .page-link) {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content :is(.btn-outline-secondary:hover, .btn-light:hover, .btn-white:hover, .page-link:hover) {
+  border-color: var(--reader-primary-border) !important;
+  background: var(--reader-primary-soft) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .btn-outline-secondary.active {
+  border-color: var(--reader-secondary) !important;
+  background: var(--reader-secondary-soft) !important;
+  color: var(--reader-secondary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .page-item.disabled .page-link {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface-muted) !important;
+  color: var(--reader-placeholder) !important;
+}
+
+html[data-theme='light'] #main-content .btn-outline-danger {
+  border-color: var(--reader-accent-coral-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-accent-coral) !important;
+}
+
+html[data-theme='light'] #main-content .btn-outline-danger:hover {
+  border-color: var(--reader-accent-coral) !important;
+  background: var(--reader-accent-coral-soft) !important;
+  color: var(--reader-accent-coral-hover) !important;
+}
+
+/* Badges & Subtle Pills */
+html[data-theme='light'] #main-content .bg-primary-subtle {
+  border-color: var(--reader-primary-border) !important;
+  background: var(--reader-primary-soft) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .bg-info-subtle {
+  border-color: var(--reader-secondary-border) !important;
+  background: var(--reader-secondary-soft) !important;
+  color: var(--reader-secondary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .bg-success-subtle,
+html[data-theme='light'] #main-content .text-bg-success {
+  border-color: var(--reader-accent-emerald-border) !important;
+  background: var(--reader-accent-emerald-soft) !important;
+  color: var(--reader-accent-emerald) !important;
+}
+
+html[data-theme='light'] #main-content :is(.bg-secondary-subtle, .text-bg-light, .text-bg-secondary) {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface-soft) !important;
+  color: var(--reader-text) !important;
+}
+
+/* Alerts */
+html[data-theme='light'] #main-content .alert-danger {
+  border-color: var(--reader-accent-coral-border) !important;
+  background: var(--reader-accent-coral-soft) !important;
+  color: #9f1239 !important;
+}
+
+html[data-theme='light'] #main-content .alert-warning {
+  border-color: var(--reader-accent-warm-border) !important;
+  background: var(--reader-accent-warm-soft) !important;
+  color: #92400e !important;
+}
+
+html[data-theme='light'] #main-content .alert-info {
+  border-color: var(--reader-secondary-border) !important;
+  background: var(--reader-secondary-soft) !important;
+  color: #115e59 !important;
+}
+
+html[data-theme='light'] #main-content .alert-info .text-dark {
+  color: #115e59 !important;
+}
+
+html[data-theme='light'] #main-content .alert-success {
+  border-color: var(--reader-accent-emerald-border) !important;
+  background: var(--reader-accent-emerald-soft) !important;
+  color: #166534 !important;
+}
+
+/* Tabs, Skeletons, Progress, EmptyState */
+html[data-theme='light'] #main-content .nav-tabs {
+  border-color: var(--reader-border) !important;
+}
+
+html[data-theme='light'] #main-content .nav-tabs .nav-link {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #main-content .nav-tabs .nav-link:hover {
+  border-color: transparent !important;
+  color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #main-content .nav-tabs .nav-link.active {
+  border-color: var(--reader-border) var(--reader-border) var(--reader-surface) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-primary) !important;
+  font-weight: 700;
+}
+
+html[data-theme='light'] #main-content :is(.placeholder, .skeleton-thumb, .skeleton-line, .skeleton-circle, .skeleton-bar) {
+  background-color: #d6e5f7 !important;
+}
+
+html[data-theme='light'] #main-content .progress {
+  background-color: var(--reader-surface-soft) !important;
+}
+
+html[data-theme='light'] #main-content .empty-state-icon {
+  color: var(--reader-secondary) !important;
+}
+
+/* BookCard & BookRow covers + quick actions */
+html[data-theme='light'] #main-content :is(.book-card-cover-wrap, .book-card-cover-fallback, .book-cover-fallback) {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface-muted) !important;
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #main-content .book-card-action {
+  border-color: var(--reader-primary-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #main-content .book-card-action:hover,
+html[data-theme='light'] #main-content .book-card-action.active {
+  border-color: var(--reader-primary) !important;
+  background: var(--reader-primary) !important;
+  color: #ffffff !important;
+}
+
+/* ============================================================================
+ * 4. Trang chủ (Home.vue) & Recommendation Drawer
+ * ============================================================================ */
+html[data-theme='light'] #main-content .home-page .home-search-section {
+  background-color: #d8efff !important;
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-search-section::before {
+  background-image:
+    linear-gradient(180deg, rgb(236 247 255 / 42%), rgb(232 246 255 / 34%) 50%, var(--reader-bg) 100%),
+    url('../images/ocean-home-search-light.png') !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-search-section::after {
+  background: radial-gradient(ellipse at 50% 42%, rgb(255 255 255 / 12%), rgb(219 238 255 / 34%) 75%) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-search-eyebrow {
+  border-color: var(--reader-secondary-border) !important;
+  background: rgb(255 255 255 / 88%) !important;
+  color: var(--reader-secondary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-search-content h1 {
+  color: var(--reader-text-strong) !important;
+  text-shadow: 0 2px 14px rgb(255 255 255 / 70%) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-search-content h1 span {
+  color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-search-description {
+  color: var(--reader-text) !important;
+  text-shadow: 0 1px 10px rgb(255 255 255 / 75%) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-search-form {
+  border-color: var(--reader-primary-border) !important;
+  background: rgb(255 255 255 / 95%) !important;
+  box-shadow: 0 0 0 0.2rem rgb(43 125 233 / 10%), 0 14px 32px rgb(24 54 83 / 12%) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-search-icon {
+  color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-search-input {
+  background: transparent !important;
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-search-input::placeholder {
+  color: var(--reader-placeholder) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-search-input::-webkit-search-cancel-button {
+  filter: none !important;
+}
+
+/* Nút chính trang chủ: chuyển sắc Chủ đạo 1 (Sky Blue) -> Chủ đạo 2 (Ocean Teal) */
+html[data-theme='light'] #main-content .home-page :is(.home-search-button, .home-primary-action) {
+  border-color: transparent !important;
+  background: linear-gradient(105deg, var(--reader-primary), var(--reader-secondary)) !important;
+  color: #ffffff !important;
+  box-shadow: 0 6px 16px rgb(43 125 233 / 24%);
+}
+
+html[data-theme='light'] #main-content .home-page :is(.home-search-button:hover, .home-primary-action:hover) {
+  background: linear-gradient(105deg, var(--reader-primary-hover), var(--reader-secondary-hover)) !important;
+  color: #ffffff !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-secondary-action {
+  border-color: var(--reader-primary-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-secondary-action:hover {
+  border-color: var(--reader-primary) !important;
+  background: var(--reader-primary-soft) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+/* Nhấn mạnh AI / Gợi ý cá nhân: Accent Indigo */
+html[data-theme='light'] #main-content .home-page .home-recommendation-trigger {
+  border-color: var(--reader-accent-indigo-border) !important;
+  background: rgb(255 255 255 / 94%) !important;
+  color: var(--reader-accent-indigo) !important;
+  box-shadow: 0 8px 22px rgb(79 70 229 / 14%) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-recommendation-trigger:hover {
+  border-color: var(--reader-accent-indigo) !important;
+  background: var(--reader-accent-indigo-soft) !important;
+  color: var(--reader-accent-indigo-hover) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-recommendation-trigger i,
+html[data-theme='light'] #main-content .home-page .home-semantic-toggle i {
+  color: var(--reader-accent-indigo) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-semantic-toggle {
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-semantic-toggle input {
+  accent-color: var(--reader-accent-indigo);
+}
+
+/* Quick categories trên Hero */
+html[data-theme='light'] #main-content .home-page .home-quick-label {
+  border-color: var(--reader-secondary-border) !important;
+  background: var(--reader-secondary-soft) !important;
+  color: var(--reader-secondary-hover) !important;
+  font-weight: 700;
+}
+
+html[data-theme='light'] #main-content .home-page .home-quick-categories button {
+  border-color: var(--reader-border) !important;
+  background: rgb(255 255 255 / 90%) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-quick-categories button:hover {
+  border-color: var(--reader-secondary) !important;
+  background: var(--reader-secondary-soft) !important;
+  color: var(--reader-secondary-hover) !important;
+}
+
+/* Search suggestions */
+html[data-theme='light'] #main-content .home-page .home-suggestions > .list-group-item,
+html[data-theme='light'] #main-content .home-page .home-suggestion {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-suggestion-title {
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-suggestion-author {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-suggestion:hover,
+html[data-theme='light'] #main-content .home-page .home-suggestion.active {
+  border-color: var(--reader-primary-border) !important;
+  background: var(--reader-primary-soft) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-suggestion.active .home-suggestion-author {
+  color: var(--reader-text) !important;
+}
+
+/* Section headings & pills */
+html[data-theme='light'] #main-content .home-page .home-section-eyebrow {
+  color: var(--reader-secondary) !important;
+}
+
+html[data-theme='light'] #main-content .home-page :is(.home-view-all, .home-guide-link) {
+  color: var(--reader-primary) !important;
+  font-weight: 600;
+}
+
+html[data-theme='light'] #main-content .home-page :is(.home-view-all:hover, .home-guide-link:hover) {
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-section-note {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-section-note i {
+  color: var(--reader-secondary) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-category-pill {
+  border-color: var(--reader-secondary-border) !important;
+  background: var(--reader-secondary-soft) !important;
+  color: var(--reader-secondary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .home-page :is(.home-featured-cover-wrap, .home-new-book-cover-wrap, .home-popular-cover-wrap, .home-cover-fallback) {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface-muted) !important;
+  color: var(--reader-primary) !important;
+}
+
+/* Nhấn mạnh Amber cho Điểm mới, Xếp hạng, Đánh giá sao */
+html[data-theme='light'] #main-content .home-page .home-featured-label,
+html[data-theme='light'] #main-content .home-page .home-popular-rank {
+  border-color: var(--reader-accent-warm-border) !important;
+  background: var(--reader-accent-warm-soft) !important;
+  color: var(--reader-accent-warm-text) !important;
+}
+
+html[data-theme='light'] #main-content .home-page :is(.home-featured-rating, .home-new-book-meta, .home-popular-stats span:first-child) {
+  color: var(--reader-accent-warm) !important;
+}
+
+html[data-theme='light'] #main-content .home-page :is(.home-featured-rating span, .home-featured-author, .home-featured-description, .home-new-book-author, .home-popular-author, .home-popular-stats) {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-new-book-meta :last-child,
+html[data-theme='light'] #main-content .home-page .home-popular-stock {
+  color: var(--reader-accent-emerald) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-popular-stock .is-unavailable {
+  color: var(--reader-accent-coral) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-stock-track {
+  background: var(--reader-surface-soft) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-stock-track > span {
+  background: linear-gradient(90deg, var(--reader-secondary), #10b981) !important;
+}
+
+html[data-theme='light'] #main-content .home-page :is(.home-featured-copy h3 a, .home-new-book-title, .home-popular-title, .home-category-copy strong, .home-guide-steps strong) {
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #main-content .home-page :is(.home-featured-copy h3 a:hover, .home-new-book-title:hover, .home-popular-title:hover) {
+  color: var(--reader-primary) !important;
+}
+
+/* Category cards & Guide steps */
+html[data-theme='light'] #main-content .home-page .home-category-card::after {
+  background: rgb(13 148 136 / 7%) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-category-card:hover {
+  border-color: var(--reader-secondary-border) !important;
+  box-shadow: var(--reader-shadow-hover) !important;
+}
+
+html[data-theme='light'] #main-content .home-page :is(.home-category-icon, .home-guide-icon) {
+  border-color: var(--reader-secondary-border) !important;
+  background: var(--reader-secondary-soft) !important;
+  color: var(--reader-secondary) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-category-arrow,
+html[data-theme='light'] #main-content .home-page .home-guide-steps > div > span {
+  color: var(--reader-secondary) !important;
+}
+
+html[data-theme='light'] #main-content .home-page :is(.home-category-copy > span, .home-guide-steps small, .home-category-empty) {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-guide-steps > div {
+  border-bottom-color: var(--reader-border) !important;
+}
+
+html[data-theme='light'] #main-content .home-page .home-forum-section h2 .bi {
+  color: var(--reader-primary) !important;
+}
+
+/* Recommendation Drawer (Teleport to body) */
+html[data-theme='light'] .recommendation-backdrop {
+  background: rgb(15 37 61 / 38%) !important;
+}
+
+html[data-theme='light'] .recommendation-drawer {
+  border-left-color: var(--reader-border) !important;
+  background: var(--reader-bg-elevated) !important;
+  color: var(--reader-text) !important;
+  box-shadow: -1rem 0 2.5rem rgb(15 37 61 / 16%) !important;
+}
+
+html[data-theme='light'] .recommendation-drawer-header {
+  border-bottom-color: var(--reader-border) !important;
+  background: linear-gradient(135deg, var(--reader-surface), var(--reader-accent-indigo-soft)) !important;
+}
+
+html[data-theme='light'] .recommendation-kicker {
+  color: var(--reader-accent-indigo) !important;
+}
+
+html[data-theme='light'] .recommendation-drawer :is(h2, h3, .book-card-title, .rating-stars-value, .recommendation-empty strong) {
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] .recommendation-drawer :is(p, .book-card-author, .rating-stars-count, .recommendation-state) {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] .recommendation-close {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] .recommendation-close:hover {
+  border-color: var(--reader-accent-indigo) !important;
+  background: var(--reader-accent-indigo-soft) !important;
+  color: var(--reader-accent-indigo) !important;
+}
+
+html[data-theme='light'] .recommendation-drawer :is(.book-card, .recommendation-book-card .book-card) {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] .recommendation-drawer :is(.book-card-cover-wrap, .book-card-cover-fallback) {
+  background: var(--reader-surface-muted) !important;
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] .recommendation-empty > i {
+  color: var(--reader-accent-indigo) !important;
+}
+
+html[data-theme='light'] .recommendation-error {
+  color: var(--reader-accent-coral) !important;
+}
+
+/* ============================================================================
+ * 5. Danh mục sách (BookList), Chi tiết sách (BookDetail) & ShelfDropdown
+ * ============================================================================ */
+html[data-theme='light'] #main-content .book-list-header .semantic-result-note {
+  color: var(--reader-accent-indigo) !important;
+  font-weight: 600;
+}
+
+html[data-theme='light'] #main-content .book-list-header .active-filter-chips .badge {
+  border-color: var(--reader-primary-border) !important;
+  background: var(--reader-primary-soft) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .book-list-header .active-filter-chips .btn-link {
+  color: var(--reader-accent-coral) !important;
+}
+
+html[data-theme='light'] #main-content .book-detail-view .category-chip {
+  border-color: var(--reader-secondary-border) !important;
+  background: var(--reader-secondary-soft) !important;
+  color: var(--reader-secondary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .book-detail-view .category-chip:hover {
+  border-color: var(--reader-secondary) !important;
+  background: var(--reader-secondary) !important;
+  color: #ffffff !important;
+}
+
+html[data-theme='light'] #main-content .book-detail-view .book-carousel-controls .btn {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content .book-detail-view .book-carousel-controls .btn:hover {
+  border-color: var(--reader-primary) !important;
+  background: var(--reader-primary-soft) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+/* ShelfDropdown chế độ ocean khi ở Light Mode */
+html[data-theme='light'] #app .shelf-menu-ocean {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+  box-shadow: 0 14px 36px rgb(24 54 83 / 15%) !important;
+}
+
+html[data-theme='light'] #app .shelf-menu-ocean :is(.shelf-menu-header, .shelf-menu-footer) {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface-muted) !important;
+}
+
+html[data-theme='light'] #app .shelf-menu-ocean :is(.shelf-menu-header strong, .shelf-name) {
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #app .shelf-menu-ocean .shelf-menu-body {
+  background: var(--reader-surface) !important;
+}
+
+html[data-theme='light'] #app .shelf-menu-ocean .shelf-item-btn {
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #app .shelf-menu-ocean .shelf-item-btn:hover {
+  background: var(--reader-surface-muted) !important;
+}
+
+html[data-theme='light'] #app .shelf-menu-ocean .shelf-item-btn.is-selected {
+  background: var(--reader-primary-soft) !important;
+}
+
+html[data-theme='light'] #app .shelf-menu-ocean .shelf-item-btn.is-selected .shelf-name {
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #app .shelf-menu-ocean .btn-close {
+  filter: none !important;
+}
+
+/* ============================================================================
+ * 6. Diễn đàn (ForumHome, ForumCategory, ThreadDetail, ThreadNew, MyForumThreads)
+ * ============================================================================ */
+html[data-theme='light'] #main-content .forum-home-page .forum-hero {
+  border-color: var(--reader-primary-border) !important;
+  background: linear-gradient(130deg, #dff0ff 0%, #dff7f4 58%, #eef2ff 100%) !important;
+  box-shadow: 0 12px 30px rgb(43 125 233 / 10%) !important;
+}
+
+html[data-theme='light'] #main-content .forum-home-page .forum-hero .hero-pill {
+  border-color: var(--reader-secondary-border) !important;
+  background: rgb(255 255 255 / 88%) !important;
+  color: var(--reader-secondary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .forum-home-page .forum-hero :is(h1, .lead) {
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #main-content .forum-home-page .forum-hero .text-white-50 {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #main-content .forum-home-page .forum-hero .btn-outline-light {
+  border-color: var(--reader-primary-border) !important;
+  background: rgb(255 255 255 / 88%) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .forum-home-page .forum-hero .btn-outline-light:hover {
+  border-color: var(--reader-primary) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .forum-home-page .category-icon-wrap {
+  border-color: var(--reader-secondary-border) !important;
+  background: var(--reader-secondary-soft) !important;
+  color: var(--reader-secondary) !important;
+}
+
+html[data-theme='light'] #main-content .forum-home-page .category-icon-wrap > i {
+  color: var(--reader-secondary) !important;
+}
+
+html[data-theme='light'] #main-content .forum-home-page .category-card:hover {
+  border-color: var(--reader-secondary) !important;
+}
+
+html[data-theme='light'] #main-content .forum-home-page .category-card:hover .category-title {
+  color: var(--reader-secondary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .forum-tabs .nav-link {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #main-content .forum-tabs .nav-link:hover {
+  background: var(--reader-surface-soft) !important;
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #main-content .forum-tabs .nav-link.active {
+  background: var(--reader-secondary) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 12px rgb(13 148 136 / 24%);
+}
+
+html[data-theme='light'] #main-content :is(.home-forum-section, .forum-home-page, .forum-category-page, .book-detail-view) .thread-item {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content :is(.home-forum-section, .forum-home-page, .forum-category-page, .book-detail-view) .thread-item:hover {
+  border-color: var(--reader-primary-border) !important;
+}
+
+html[data-theme='light'] #main-content .thread-item :is(.category-badge, .associated-book-pill, .badge.bg-light) {
+  border-color: var(--reader-secondary-border) !important;
+  background: var(--reader-secondary-soft) !important;
+  color: var(--reader-secondary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .thread-item .associated-book-pill :is(strong, .text-secondary) {
+  color: var(--reader-secondary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .thread-item .avatar-fallback {
+  border-color: var(--reader-primary-border) !important;
+  background: var(--reader-primary-soft) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+/* ThreadDetail & ThreadNew */
+html[data-theme='light'] #main-content .thread-detail-page :is(.thread-body, .post-content),
+html[data-theme='light'] #main-content .thread-new-page .markdown-body {
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content .thread-detail-page .thread-body blockquote {
+  border-left-color: var(--reader-secondary) !important;
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #main-content .thread-detail-page .thread-body code {
+  background: var(--reader-surface-soft) !important;
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .thread-detail-page .thread-body pre {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface-muted) !important;
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #main-content .thread-detail-page .thread-tags .badge {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface-soft) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content .thread-detail-page .post-editor .markdown-preview {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface-muted) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content .thread-detail-page .thread-report-button {
+  border-color: var(--reader-border) !important;
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #main-content .thread-detail-page .thread-report-button:hover {
+  border-color: var(--reader-accent-coral-border) !important;
+  background: var(--reader-accent-coral-soft) !important;
+  color: var(--reader-accent-coral) !important;
+}
+
+html[data-theme='light'] #main-content .thread-new-page .position-absolute.bg-white {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content .thread-new-page .hover-bg-light:hover {
+  background: var(--reader-primary-soft) !important;
+}
+
+/* ============================================================================
+ * 7. Trang độc giả (Cart, MyFines, MyLoans, MyReservations, MyReviews, MyShelves, Notifications, Profile)
+ * ============================================================================ */
+html[data-theme='light'] #main-content .cart-view .cart-item-fallback,
+html[data-theme='light'] #main-content .my-loans-page .loan-item-cover-placeholder,
+html[data-theme='light'] #main-content .my-reservations-page .reservation-cover {
+  background: var(--reader-surface-soft) !important;
+  color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #main-content .my-loans-page .renewal-status {
+  border-color: var(--reader-secondary-border) !important;
+  background: var(--reader-secondary-soft) !important;
+  color: var(--reader-secondary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .my-loans-page .loan-tabs .nav-link {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #main-content .my-loans-page .loan-tabs .nav-link:hover:not(.active) {
+  background: var(--reader-surface-soft) !important;
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #main-content .my-loans-page .loan-tabs .nav-link.active {
+  background: var(--reader-primary) !important;
+  color: #ffffff !important;
+}
+
+html[data-theme='light'] #main-content .my-reservations-page .reservation-hold {
+  color: var(--reader-accent-emerald) !important;
+}
+
+/* MyFines table & tabs */
+html[data-theme='light'] #main-content .my-fines-view .table {
+  --bs-table-color: var(--reader-text);
+  --bs-table-bg: var(--reader-surface);
+  --bs-table-border-color: var(--reader-border);
+  --bs-table-hover-bg: var(--reader-surface-muted);
+  --bs-table-hover-color: var(--reader-text-strong);
+}
+
+html[data-theme='light'] #main-content .my-fines-view .table thead th {
+  background: var(--reader-surface-muted) !important;
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #main-content .my-fines-view .table-danger-subtle {
+  --bs-table-bg: #fff1f2 !important;
+  --bs-table-color: #9f1239 !important;
+  background-color: #fff1f2 !important;
+}
+
+html[data-theme='light'] #main-content .my-fines-view .bg-danger-subtle-hover {
+  background: #fff1f2 !important;
+}
+
+html[data-theme='light'] #main-content .my-fines-view .card-header-tabs .nav-link {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #main-content .my-fines-view .card-header-tabs .nav-link:hover,
+html[data-theme='light'] #main-content .my-fines-view .card-header-tabs .nav-link.active {
+  border-bottom-color: var(--reader-primary) !important;
+  background: transparent !important;
+  color: var(--reader-primary) !important;
+}
+
+/* MyShelves sidebar & icons */
+html[data-theme='light'] #main-content .my-shelves-page .shelf-nav-list .list-group-item.active-shelf {
+  border-left-color: var(--reader-secondary) !important;
+  background: var(--reader-secondary-soft) !important;
+}
+
+html[data-theme='light'] #main-content .my-shelves-page .shelf-nav-list .list-group-item.active-shelf .shelf-title {
+  color: var(--reader-secondary-hover) !important;
+}
+
+html[data-theme='light'] #main-content .my-shelves-page :is(.shelf-nav-icon, .active-shelf-icon) {
+  background: var(--reader-primary-soft) !important;
+  color: var(--reader-primary) !important;
+}
+
+/* Notifications page */
+html[data-theme='light'] #main-content .notifications-page .notification-item.is-unread {
+  border-left-color: var(--reader-primary) !important;
+  background: var(--reader-primary-soft) !important;
+}
+
+html[data-theme='light'] #main-content .notifications-page .notification-item .btn-mark-read {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface-muted) !important;
+  color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #main-content .notifications-page .notification-item .btn-mark-read:hover {
+  background: var(--reader-primary) !important;
+  color: #ffffff !important;
+}
+
+/* About, NotFound, Forbidden, Placeholder */
+html[data-theme='light'] #main-content .about-page .about-card h2 .bi,
+html[data-theme='light'] #main-content .forbidden-icon {
+  color: var(--reader-secondary) !important;
+}
+
+html[data-theme='light'] #main-content .about-page .about-policy-note {
+  border-left-color: var(--reader-secondary) !important;
+  background: var(--reader-secondary-soft) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #main-content :is(.not-found-icon, .placeholder-icon) {
+  border-color: var(--reader-primary-border) !important;
+  background: var(--reader-primary-soft) !important;
+  color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #main-content .not-found-code {
+  color: var(--reader-secondary) !important;
+}
+
+/* ============================================================================
+ * 8. Trang xác thực (Login, Register, ForgotPassword, ResetPassword)
+ * ============================================================================ */
+html[data-theme='light'] .public-layout--auth,
+html[data-theme='light'] .public-layout--auth .public-main,
+html[data-theme='light'] #app .auth-page--ocean {
+  background: #eaf5ff !important;
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean::before {
+  background-image:
+    linear-gradient(90deg, rgb(226 244 255 / 34%) 0%, rgb(226 244 255 / 42%) 48%, rgb(235 246 255 / 82%) 100%),
+    url('../images/ocean-book-login-light.png') !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean::after {
+  background: linear-gradient(90deg, rgb(230 245 255 / 6%), rgb(225 240 255 / 22%)) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean :is(
+  .auth-story,
+  .auth-story h1,
+  .auth-story > p,
+  .auth-card--ocean,
+  .auth-card--ocean h1,
+  .auth-card--ocean h2,
+  .form-label
+) {
+  color: var(--reader-text-strong) !important;
+  text-shadow: none !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .auth-story__eyebrow,
+html[data-theme='light'] #app .auth-page--ocean .auth-kicker {
+  color: var(--reader-secondary-hover) !important;
+  text-shadow: none !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean :is(.auth-description, .auth-remember, .auth-register, .auth-google-note, .auth-google-separator, .text-secondary) {
+  color: var(--reader-muted) !important;
+  text-shadow: none !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .auth-story__hint {
+  border-color: var(--reader-secondary-border) !important;
+  background: rgb(255 255 255 / 90%) !important;
+  color: var(--reader-text) !important;
+  box-shadow: 0 10px 26px rgb(24 54 83 / 10%) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .auth-story__hint i {
+  color: var(--reader-secondary) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .auth-card--ocean {
+  border-color: var(--reader-border) !important;
+  border-top: 3px solid var(--reader-secondary) !important;
+  background: rgb(255 255 255 / 94%) !important;
+  box-shadow: 0 18px 50px rgb(35 79 129 / 13%) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .auth-brand-mark--ocean {
+  border-color: var(--reader-secondary-border) !important;
+  background: linear-gradient(145deg, var(--reader-primary-soft), var(--reader-secondary-soft)) !important;
+  color: var(--reader-secondary) !important;
+  box-shadow: 0 6px 18px rgb(13 148 136 / 14%) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean :is(.form-control, .form-select, input:not([type='checkbox']):not([type='radio']), select) {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .form-control::placeholder {
+  color: var(--reader-placeholder) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean :is(.form-control:focus, .form-select:focus) {
+  border-color: var(--reader-primary) !important;
+  box-shadow: 0 0 0 0.2rem rgb(43 125 233 / 18%) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .auth-input-wrap > i {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .form-check-input {
+  border-color: var(--reader-border-strong) !important;
+  background-color: var(--reader-surface) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .form-check-input:checked {
+  border-color: var(--reader-primary) !important;
+  background-color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean :is(.auth-card--ocean a:not(.btn), .auth-forgot-link, .auth-register a) {
+  color: var(--reader-primary) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean :is(.auth-card--ocean a:not(.btn):hover, .auth-forgot-link:hover, .auth-register a:hover) {
+  color: var(--reader-primary-hover) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .auth-submit {
+  border-color: transparent !important;
+  background: linear-gradient(100deg, var(--reader-primary), var(--reader-secondary)) !important;
+  color: #ffffff !important;
+  box-shadow: 0 8px 22px rgb(43 125 233 / 24%) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .auth-submit:hover:not(:disabled) {
+  background: linear-gradient(100deg, var(--reader-primary-hover), var(--reader-secondary-hover)) !important;
+  color: #ffffff !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .auth-password-meter {
+  background: var(--reader-surface-soft) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .auth-form-note {
+  border-color: var(--reader-secondary-border) !important;
+  background: var(--reader-secondary-soft) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .invalid-feedback {
+  color: var(--reader-accent-coral) !important;
+}
+
+html[data-theme='light'] #app .auth-page--ocean .auth-link-back,
+html[data-theme='light'] #app .auth-page-actions .auth-home-link {
+  border-color: var(--reader-border) !important;
+  background: rgb(255 255 255 / 90%) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #app .auth-page-actions .auth-home-link:hover {
+  border-color: var(--reader-primary) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-primary) !important;
+}
+
+/* ============================================================================
+ * 9. Trợ lý Chatbot (Accent Indigo + Sky Blue)
+ * ============================================================================ */
+html[data-theme='light'] #app .chatbot-widget {
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #app .chatbot-launcher {
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #app .chatbot-launcher span {
+  padding: 0.2rem 0.65rem;
+  border: 1px solid var(--reader-accent-indigo-border);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 94%);
+  color: var(--reader-accent-indigo);
+  box-shadow: 0 4px 12px rgb(79 70 229 / 14%);
+}
+
+html[data-theme='light'] #app .chatbot-panel {
+  border-color: var(--reader-accent-indigo-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+  box-shadow: 0 18px 48px rgb(24 54 83 / 18%) !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .chatbot-header {
+  border-bottom-color: var(--reader-border) !important;
+  background: linear-gradient(120deg, var(--reader-primary-soft), var(--reader-accent-indigo-soft)) !important;
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .assistant-mark {
+  background: var(--reader-accent-indigo-soft) !important;
+  border: 1px solid var(--reader-accent-indigo-border);
+}
+
+html[data-theme='light'] #app .chatbot-panel .chatbot-header strong {
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .chatbot-header span {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .icon-button {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .icon-button:hover {
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .chatbot-messages {
+  background: var(--reader-bg-elevated) !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .chat-message {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .chat-message--user {
+  border-color: transparent !important;
+  background: linear-gradient(120deg, var(--reader-primary), var(--reader-accent-indigo)) !important;
+  color: #ffffff !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .typing {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .chat-error {
+  color: var(--reader-accent-coral) !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .chatbot-compose {
+  border-top-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .chatbot-compose input {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface-muted) !important;
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .chatbot-compose input:focus {
+  border-color: var(--reader-accent-indigo) !important;
+  background: var(--reader-surface) !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .chatbot-compose button {
+  background: linear-gradient(120deg, var(--reader-primary), var(--reader-accent-indigo)) !important;
+  color: #ffffff !important;
+}
+
+html[data-theme='light'] #app .chatbot-panel .chatbot-note {
+  background: var(--reader-surface) !important;
+  color: var(--reader-muted) !important;
+}
+
+/* ============================================================================
+ * 10. Responsive & Reduced Motion
+ * ============================================================================ */
+@media (max-width: 767.98px) {
+  html[data-theme='light'] #app .auth-page--ocean::before {
+    background-image:
+      linear-gradient(90deg, rgb(230 245 255 / 72%), rgb(230 245 255 / 86%)),
+      url('../images/ocean-book-login-light.png') !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme='light'] *,
+  html[data-theme='light'] *::before,
+  html[data-theme='light'] *::after {
+    scroll-behavior: auto !important;
+  }
+}

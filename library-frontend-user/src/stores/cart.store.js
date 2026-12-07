@@ -24,8 +24,8 @@ export const useCartStore = defineStore('cart', {
     unavailableItems: (state) => {
       return state.items.filter((item) => {
         if (!item.book) return true;
-        if (item.available === false) return true;
         if (item.book.status !== 'active') return true;
+        if (typeof item.available === 'boolean') return !item.available;
         return Number(item.book.availableCopies || 0) <= 0;
       });
     },
