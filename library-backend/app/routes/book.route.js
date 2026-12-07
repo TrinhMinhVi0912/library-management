@@ -32,6 +32,9 @@ router.get('/suggest', validate(suggestQuerySchema, 'query'), bookController.sug
  */
 router.get('/home', bookController.getHomeBooks);
 
+/** Current reader-facing borrowing rules (public, limited to policy fields). */
+router.get('/loan-policy', bookController.getPublicLoanPolicy);
+
 /** Gợi ý cá nhân dựa trên lịch sử mượn và đánh giá tốt; chỉ độc giả đã đăng nhập. */
 router.get('/recommendations', auth, requireRole('reader'), bookController.getPersonalRecommendations);
 

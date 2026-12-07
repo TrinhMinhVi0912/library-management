@@ -37,6 +37,9 @@ function staffBypass(user) {
 
 async function assess(user, content) {
   if (staffBypass(user)) return { state: 'bypassed', score: null, model: '', reason: '' };
+  if (!config.forumModeration.enabled) {
+    return { state: 'pending', score: null, model: '', reason: 'Chờ nhân viên kiểm duyệt thủ công' };
+  }
   return classify(content);
 }
 

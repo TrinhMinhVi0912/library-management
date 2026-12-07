@@ -29,6 +29,49 @@ async function reserveReturnedCopy(bookId, { now = new Date(), session } = {}) {
   return reservation;
 }
 
+/** Increase stock to the requested total and reserve currently available copies for the FIFO queue atomically. */
+async function increaseStockToTotal(bookId, requestedTotal, { now = new Date() } = {}) {
+  const session = await mongoose.startSession();
+  const offeredReservations = [];
+
+  try {
+    await session.withTransaction(async () => {
+      offeredReservations.length = 0;
+      const book = await Book.findById(bookId).select('_id totalCopies availableCopies').session(session);
+      if (!book) throw ApiError.notFound('Sách không tồn tại');
+
+      const targetTotal = Number(requestedTotal);
+      const additionalCopies = targetTotal - book.totalCopies;
+      if (additionalCopies <= 0) return;
+
+      const updated = await Book.updateOne(
+        { _id: bookId, totalCopies: book.totalCopies },
+        { $inc: { totalCopies: additionalCopies, availableCopies: additionalCopies } },
+        { session }
+      );
+      if (!updated.modifiedCount) throw ApiError.conflict('Tồn kho vừa được cập nhật, vui lòng tải lại và thử lại');
+
+      // Assign every free copy, including any previously stranded stock, to the oldest waiting readers first.
+      while (true) {
+        const reservation = await offerNextWaiting(bookId, now, session);
+        if (!reservation) break;
+
+        const stock = await Book.updateOne(
+          { _id: bookId, availableCopies: { $gte: 1 } },
+          { $inc: { availableCopies: -1 } },
+          { session }
+        );
+        if (!stock.modifiedCount) throw ApiError.conflict('Không còn bản sách khả dụng để giữ cho người đặt trước');
+        offeredReservations.push(reservation);
+      }
+    });
+  } finally {
+    await session.endSession();
+  }
+
+  return offeredReservations;
+}
+
 /** Pass an already held copy to the next waiter, or release it back to public stock. */
 async function passHeldCopy(bookId, { now = new Date(), session } = {}) {
   if (!session) throw ApiError.internal('Chuyển sách đặt trước cần transaction');
@@ -129,6 +172,7 @@ module.exports = {
   getMyReservations,
   cancelReservation,
   reserveReturnedCopy,
+  increaseStockToTotal,
   passHeldCopy,
   notifyAvailable,
   findAvailableReservation,

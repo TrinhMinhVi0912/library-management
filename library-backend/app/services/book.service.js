@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const slugify = require('slugify');
 const ApiError = require('../api-error');
+const config = require('../config');
 const {
   Book,
   Author,
@@ -16,6 +17,7 @@ const codeUtil = require('../utils/code.util');
 const { parsePagination, buildPaginationMeta } = require('../utils/pagination.util');
 const cloudinaryUtil = require('../utils/cloudinary.util');
 const auditService = require('./audit.service');
+const reservationService = require('./reservation.service');
 
 /**
  * Sinh chuỗi slug tiếng Việt chuẩn SEO từ tiêu đề sách
@@ -330,6 +332,8 @@ async function updateBook(id, data, context = {}) {
 
   // Xử lý ràng buộc tồn kho khi đổi totalCopies:
   // Số sách đang được mượn (hoặc giữ) = totalCopies - availableCopies
+  let requestedStockTotal = null;
+  let availableCopiesAfterIncrease = null;
   if (data.totalCopies !== undefined) {
     const newTotal = Number(data.totalCopies);
     const currentlyBorrowed = Math.max(0, book.totalCopies - book.availableCopies);
@@ -340,9 +344,15 @@ async function updateBook(id, data, context = {}) {
       );
     }
 
-    // Cập nhật lại availableCopies tương ứng với chênh lệch
-    book.availableCopies = newTotal - currentlyBorrowed;
-    book.totalCopies = newTotal;
+    if (newTotal > book.totalCopies) {
+      // Cộng tồn trong transaction riêng cùng lúc phân bổ bản mới cho hàng đặt trước.
+      requestedStockTotal = newTotal;
+      availableCopiesAfterIncrease = newTotal - currentlyBorrowed;
+    } else {
+      // Khi giảm tồn, giữ lại số bản đang được mượn/đặt giữ.
+      book.availableCopies = newTotal - currentlyBorrowed;
+      book.totalCopies = newTotal;
+    }
   }
 
   // Xử lý thay đổi hoặc xóa ảnh bìa trên Cloudinary
@@ -391,6 +401,14 @@ async function updateBook(id, data, context = {}) {
 
   await book.save();
 
+  let offeredReservations = [];
+  if (requestedStockTotal !== null) {
+    offeredReservations = await reservationService.increaseStockToTotal(book._id, requestedStockTotal);
+    // Giữ response của lần cập nhật nhất quán; giá trị lưu bền vững do transaction cập nhật.
+    book.totalCopies = requestedStockTotal;
+    book.availableCopies = Math.max(0, availableCopiesAfterIncrease - offeredReservations.length);
+  }
+
   await auditService.log({
     actor: context.actor?._id || null,
     action: 'book.update',
@@ -403,6 +421,17 @@ async function updateBook(id, data, context = {}) {
     },
     ip: context.ip || null,
   });
+
+  for (const reservation of offeredReservations) {
+    await reservationService.notifyAvailable(reservation);
+    await auditService.log({
+      action: 'reservation.available',
+      targetType: 'Reservation',
+      targetId: reservation._id,
+      detail: { book: reservation.book, source: 'admin_stock_increase' },
+      ip: context.ip || null,
+    });
+  }
 
   return Book.findById(book._id)
     .populate('authors', 'name photo bio')
@@ -506,7 +535,7 @@ async function deleteBook(id, context = {}) {
  */
 async function getPublicBooks(query = {}) {
   const { page, limit, skip } = parsePagination(query, { defaultLimit: 12, maxLimit: 100 });
-  if (['semantic', 'hybrid'].includes(query.mode) && query.q?.trim()) {
+  if (config.semanticSearch.enabled && ['semantic', 'hybrid'].includes(query.mode) && query.q?.trim()) {
     return getRankedPublicBooks(query, { page, limit, skip });
   }
 
@@ -588,8 +617,6 @@ async function getPublicBooks(query = {}) {
  * @param {{page:number,limit:number,skip:number}} pagination
  */
 async function getRankedPublicBooks(query, { page, limit, skip }) {
-  const config = require('../config');
-  const ApiError = require('../api-error');
   const serviceUrl = config.semanticSearch.serviceUrl.replace(/\/$/, '');
   if (!serviceUrl) {
     throw new ApiError(503, 'Tìm kiếm ngữ nghĩa chưa được cấu hình trên máy chủ.');
@@ -786,6 +813,7 @@ async function getHomeBooks() {
 
 /** Tạo gợi ý cá nhân từ sách trong kệ, lịch sử mượn và đánh giá tốt; loại trừ sách từng mượn và mọi kệ. */
 async function getPersonalRecommendations(userId, limit = 12) {
+  if (!config.semanticSearch.enabled) throw new ApiError(503, 'Gợi ý sách đang tạm ẩn.');
   const safeLimit = Math.max(1, Math.min(Number(limit) || 12, 30));
   const [loans, shelves, positiveReviews] = await Promise.all([
     Loan.find({
@@ -830,8 +858,6 @@ async function getPersonalRecommendations(userId, limit = 12) {
     return { books: [], reason: 'no-profile-books', excludedCount: excludedSet.size };
   }
 
-  const config = require('../config');
-  const ApiError = require('../api-error');
   const serviceUrl = config.semanticSearch.serviceUrl.replace(/\/$/, '');
   if (!serviceUrl) throw new ApiError(503, 'Dịch vụ gợi ý sách chưa được cấu hình.');
   let response;

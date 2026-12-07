@@ -43,6 +43,7 @@ const clientUrls = clientUrlRaw
   .split(',')
   .map((url) => url.trim())
   .filter(Boolean);
+const aiFeaturesEnabled = process.env.AI_FEATURES_ENABLED === 'true';
 
 const config = {
   env: process.env.NODE_ENV || 'development',
@@ -69,18 +70,20 @@ const config = {
     apiSecret: process.env.CLOUDINARY_API_SECRET || '',
   },
   semanticSearch: {
+    enabled: aiFeaturesEnabled,
     serviceUrl: process.env.EMBEDDING_SERVICE_URL || '',
     apiKey: process.env.EMBEDDING_SERVICE_API_KEY || '',
     scoreThreshold: Number(process.env.EMBEDDING_SCORE_THRESHOLD) || 0.2,
   },
   forumModeration: {
+    enabled: aiFeaturesEnabled && process.env.FORUM_MODERATION_ENABLED !== 'false',
     serviceUrl: process.env.FORUM_MODERATION_URL || '',
     apiKey: process.env.FORUM_MODERATION_API_KEY || '',
     threshold: Number(process.env.FORUM_MODERATION_THRESHOLD) || 0.7,
     timeoutMs: Number(process.env.FORUM_MODERATION_TIMEOUT_MS) || 5000,
   },
   chatbot: {
-    enabled: process.env.CHATBOT_ENABLED !== 'false',
+    enabled: aiFeaturesEnabled && process.env.CHATBOT_ENABLED !== 'false',
     primaryProvider: (process.env.CHATBOT_PRIMARY_PROVIDER || 'gemini').toLowerCase(),
     fallbackProvider: (process.env.CHATBOT_FALLBACK_PROVIDER || 'openai').toLowerCase(),
     geminiApiKey: process.env.GEMINI_API_KEY || '',

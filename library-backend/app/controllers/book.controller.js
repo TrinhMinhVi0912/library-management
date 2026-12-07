@@ -1,5 +1,11 @@
 const { ok, asyncHandler } = require('../middlewares');
 const bookService = require('../services/book.service');
+const settingsService = require('../services/settings.service');
+
+/** Public borrowing policy displayed on book detail pages. */
+const getPublicLoanPolicy = asyncHandler(async (_req, res) => {
+  return ok(res, await settingsService.getPublicLoanPolicy());
+});
 
 /**
  * Lấy danh sách sách dành cho quản trị viên (có phân trang, tìm kiếm & lọc)
@@ -128,6 +134,7 @@ const getRelatedBooks = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
+  getPublicLoanPolicy,
   getAdminBooks,
   getAdminBookStatistics,
   getAdminBookById,

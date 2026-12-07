@@ -418,6 +418,7 @@ async function reviewPendingContent(targetType, targetId, actor, decision, reaso
 }
 
 async function rejectAllHighRiskPending(actor) {
+  if (!config.forumModeration.enabled) throw new ApiError(503, 'Tính năng duyệt hàng loạt theo điểm Toxic đang tạm ẩn.');
   const threshold = config.forumModeration.threshold;
   const filter = {
     status: 'pending',

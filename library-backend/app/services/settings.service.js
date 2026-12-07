@@ -28,6 +28,18 @@ async function getSettings() {
   return settings;
 }
 
+/** Trả về các trường chính sách mượn được phép hiển thị công khai cho độc giả. */
+async function getPublicLoanPolicy() {
+  const settings = await getSettings();
+  return {
+    maxBooksPerLoan: settings.maxBooksPerLoan,
+    loanDays: settings.loanDays,
+    maxRenewals: settings.maxRenewals,
+    renewDays: settings.renewDays,
+    pickupHoldDays: settings.pickupHoldDays,
+  };
+}
+
 /**
  * Cập nhật cấu hình hệ thống và xóa cache hiện tại.
  *
@@ -64,6 +76,7 @@ function invalidate() {
 
 module.exports = {
   getSettings,
+  getPublicLoanPolicy,
   updateSettings,
   invalidate,
 };
