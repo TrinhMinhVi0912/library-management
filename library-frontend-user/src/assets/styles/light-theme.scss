@@ -1101,43 +1101,69 @@ html[data-theme='light'] #main-content .book-detail-view .book-carousel-controls
 }
 
 /* ShelfDropdown chế độ ocean khi ở Light Mode */
-html[data-theme='light'] #app .shelf-menu-ocean {
+/* ShelfDropdown is teleported to body, outside #app. */
+html[data-theme='light'] .shelf-menu-ocean {
   border-color: var(--reader-border) !important;
   background: var(--reader-surface) !important;
   color: var(--reader-text) !important;
   box-shadow: 0 14px 36px rgb(24 54 83 / 15%) !important;
 }
 
-html[data-theme='light'] #app .shelf-menu-ocean :is(.shelf-menu-header, .shelf-menu-footer) {
+html[data-theme='light'] .shelf-menu-ocean :is(.shelf-menu-header, .shelf-menu-footer) {
   border-color: var(--reader-border) !important;
   background: var(--reader-surface-muted) !important;
 }
 
-html[data-theme='light'] #app .shelf-menu-ocean :is(.shelf-menu-header strong, .shelf-name) {
+html[data-theme='light'] .shelf-menu-ocean :is(.shelf-menu-header strong, .shelf-name) {
   color: var(--reader-text-strong) !important;
 }
 
-html[data-theme='light'] #app .shelf-menu-ocean .shelf-menu-body {
+html[data-theme='light'] .shelf-menu-ocean .shelf-menu-body {
   background: var(--reader-surface) !important;
 }
 
-html[data-theme='light'] #app .shelf-menu-ocean .shelf-item-btn {
+html[data-theme='light'] .shelf-menu-ocean .shelf-item-btn {
   color: var(--reader-text) !important;
 }
 
-html[data-theme='light'] #app .shelf-menu-ocean .shelf-item-btn:hover {
+html[data-theme='light'] .shelf-menu-ocean .shelf-item-btn:hover {
   background: var(--reader-surface-muted) !important;
 }
 
-html[data-theme='light'] #app .shelf-menu-ocean .shelf-item-btn.is-selected {
+html[data-theme='light'] .shelf-menu-ocean .shelf-item-btn.is-selected {
   background: var(--reader-primary-soft) !important;
 }
 
-html[data-theme='light'] #app .shelf-menu-ocean .shelf-item-btn.is-selected .shelf-name {
+html[data-theme='light'] .shelf-menu-ocean .shelf-item-btn.is-selected .shelf-name {
   color: var(--reader-primary-hover) !important;
 }
 
-html[data-theme='light'] #app .shelf-menu-ocean .btn-close {
+html[data-theme='light'] .shelf-menu-ocean .shelf-menu-body :is(.text-muted, .text-secondary) {
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] .shelf-menu-ocean .shelf-menu-body .bg-light {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface-muted) !important;
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] .shelf-menu-ocean .shelf-menu-body .bg-secondary-subtle {
+  background: var(--reader-surface-soft) !important;
+  color: var(--reader-muted) !important;
+}
+
+html[data-theme='light'] .shelf-menu-ocean .shelf-menu-body .form-control {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+  color: var(--reader-text) !important;
+}
+
+html[data-theme='light'] .shelf-menu-ocean .shelf-menu-body .form-control::placeholder {
+  color: var(--reader-placeholder) !important;
+}
+
+html[data-theme='light'] .shelf-menu-ocean .btn-close {
   filter: none !important;
 }
 
@@ -1375,9 +1401,30 @@ html[data-theme='light'] #main-content .my-shelves-page :is(.shelf-nav-icon, .ac
 }
 
 /* Notifications page */
+html[data-theme='light'] #main-content .notifications-page::before {
+  background: var(--reader-bg) !important;
+}
+
+html[data-theme='light'] #main-content .notifications-page .notification-item {
+  border-color: var(--reader-border) !important;
+  background: var(--reader-surface) !important;
+}
+
+html[data-theme='light'] #main-content .notifications-page .notification-item .item-title {
+  color: var(--reader-text-strong) !important;
+}
+
+html[data-theme='light'] #main-content .notifications-page .notification-item :is(.item-content, .item-time) {
+  color: var(--reader-muted) !important;
+}
+
 html[data-theme='light'] #main-content .notifications-page .notification-item.is-unread {
   border-left-color: var(--reader-primary) !important;
   background: var(--reader-primary-soft) !important;
+}
+
+html[data-theme='light'] #main-content .notifications-page .notification-item:hover {
+  background: var(--reader-surface-muted) !important;
 }
 
 html[data-theme='light'] #main-content .notifications-page .notification-item .btn-mark-read {
@@ -1663,8 +1710,41 @@ html[data-theme='light'] #app .chatbot-panel .chatbot-note {
 }
 
 /* ============================================================================
- * 10. Responsive & Reduced Motion
+ * 10. Chuyển đổi giao diện sáng/tối mượt, đồng đều & Responsive
  * ============================================================================ */
+
+/* Tạm khóa transition từng phần tử khi View Transition chụp khung hình để tránh lệch nhịp/chớp */
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
+/* Fallback khi trình duyệt chưa hỗ trợ View Transitions API: đồng bộ 1 tốc độ duy nhất */
+html.theme-transitioning,
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition-property: background-color, color, border-color, box-shadow, fill, stroke !important;
+  transition-duration: 360ms !important;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+  transition-delay: 0ms !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
 @media (max-width: 767.98px) {
   html[data-theme='light'] #app .auth-page--ocean::before {
     background-image:
@@ -1674,6 +1754,11 @@ html[data-theme='light'] #app .chatbot-panel .chatbot-note {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0.01ms;
+  }
+
   html[data-theme='light'] *,
   html[data-theme='light'] *::before,
   html[data-theme='light'] *::after {

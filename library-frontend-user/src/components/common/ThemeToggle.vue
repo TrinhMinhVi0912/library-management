@@ -15,7 +15,7 @@ const { isLight, toggleTheme } = useThemeStore();
     :aria-pressed="isLight"
     :aria-label="isLight ? 'Chuyển sang giao diện tối' : 'Chuyển sang giao diện sáng'"
     :title="isLight ? 'Chuyển sang giao diện tối' : 'Chuyển sang giao diện sáng'"
-    @click="toggleTheme"
+    @click="toggleTheme($event)"
   >
     <i
       :class="isLight ? 'bi bi-moon-stars-fill' : 'bi bi-sun-fill'"
