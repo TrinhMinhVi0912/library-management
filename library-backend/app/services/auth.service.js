@@ -7,6 +7,7 @@ const { User, RefreshToken } = require('../models');
 const { nextCode } = require('../utils/code.util');
 const googleTokenUtil = require('../utils/google-token.util');
 const shelfService = require('./shelf.service');
+const recommendationCacheService = require('./recommendation-cache.service');
 
 /**
  * Băm refresh token bằng thuật toán SHA-256 trước khi lưu hoặc tra cứu trong DB
@@ -134,6 +135,7 @@ const login = async (email, password, userAgent = '') => {
   await user.save();
 
   const { accessToken, refreshToken } = await createSession(user, userAgent);
+  recommendationCacheService.clear(user._id);
 
   return {
     user: user.toJSON(),
@@ -215,6 +217,7 @@ const loginWithGoogle = async (idToken, userAgent = '') => {
   user.lastLoginAt = new Date();
   await user.save();
   const { accessToken, refreshToken } = await createSession(user, userAgent);
+  recommendationCacheService.clear(user._id);
 
   return {
     user: user.toJSON(),

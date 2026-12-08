@@ -18,6 +18,7 @@ const { parsePagination, buildPaginationMeta } = require('../utils/pagination.ut
 const cloudinaryUtil = require('../utils/cloudinary.util');
 const auditService = require('./audit.service');
 const reservationService = require('./reservation.service');
+const recommendationCacheService = require('./recommendation-cache.service');
 
 /**
  * Sinh chuỗi slug tiếng Việt chuẩn SEO từ tiêu đề sách
@@ -611,6 +612,41 @@ async function getPublicBooks(query = {}) {
   };
 }
 
+/** Find active books whose catalog text explicitly covers every meaningful query term. */
+async function searchPublicBooksByContent(query, limit = 5) {
+  const terms = [...new Set((String(query || '').match(/[\p{L}\p{N}]+/gu) || [])
+    .filter((term) => term.length > 1)
+    .map((term) => term.toLocaleLowerCase('vi')))];
+  if (!terms.length) return [];
+  const fields = ['title', 'authorText', 'description'];
+  const conditions = terms.map((term) => {
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return { $or: fields.map((field) => ({ [field]: { $regex: escaped, $options: 'i' } })) };
+  });
+  const candidates = await Book.find({ status: 'active', $and: conditions })
+    .limit(100)
+    .populate('authors', 'name')
+    .populate('publisher', 'name')
+    .populate('categories', 'name slug')
+    .lean();
+  const normalizeWords = (value) => new Set((String(value || '').match(/[\p{L}\p{N}]+/gu) || [])
+    .map((word) => word.toLocaleLowerCase('vi').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd')));
+  const normalizedTerms = terms.map((term) => term.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd'));
+  return candidates.map((book) => {
+    const titleWords = normalizeWords(book.title);
+    const authorWords = normalizeWords(`${book.authorText || ''} ${book.authors?.map((author) => author.name).join(' ') || ''}`);
+    const descriptionWords = normalizeWords(book.description);
+    const categoryWords = normalizeWords(book.categories?.map((category) => category.name).join(' ') || '');
+    const score = normalizedTerms.reduce((total, term) => total
+      + (titleWords.has(term) ? 4 : 0)
+      + (authorWords.has(term) ? 4 : 0)
+      + (categoryWords.has(term) ? 2 : 0)
+      + (descriptionWords.has(term) ? 1 : 0), 0);
+    return { ...book, contentMatchScore: score };
+  }).sort((a, b) => b.contentMatchScore - a.contentMatchScore || b.borrowCount - a.borrowCount || b.ratingAvg - a.ratingAvg)
+    .slice(0, Math.max(1, Math.min(Number(limit) || 5, 20)));
+}
+
 /**
  * Tìm sách theo độ gần nghĩa từ Qdrant, sau đó lấy dữ liệu gốc và áp dụng bộ lọc động từ MongoDB.
  * @param {object} query
@@ -811,10 +847,47 @@ async function getHomeBooks() {
   };
 }
 
-/** Tạo gợi ý cá nhân từ sách trong kệ, lịch sử mượn và đánh giá tốt; loại trừ sách từng mượn và mọi kệ. */
-async function getPersonalRecommendations(userId, limit = 12) {
-  if (!config.semanticSearch.enabled) throw new ApiError(503, 'Gợi ý sách đang tạm ẩn.');
+async function readCachedPersonalRecommendations(userId, limit) {
+  const cached = recommendationCacheService.get(userId);
+  if (!cached) return null;
+  const ids = cached.books.map((item) => item.id);
+  const books = await Book.find({ _id: { $in: ids }, status: 'active' })
+    .populate('authors', 'name')
+    .populate('publisher', 'name')
+    .populate('categories', 'name slug')
+    .lean();
+  const byId = new Map(books.map((book) => [String(book._id), book]));
+  return {
+    ...cached,
+    books: cached.books.map((item) => {
+      const book = byId.get(item.id);
+      return book && item.score !== null ? { ...book, recommendationScore: item.score } : book;
+    }).filter(Boolean).slice(0, limit),
+  };
+}
+
+function storePersonalRecommendationSnapshot(userId, result, limit) {
+  recommendationCacheService.set(userId, {
+    reason: result.reason,
+    excludedCount: result.excludedCount,
+    books: result.books.map((book) => ({
+      id: String(book._id),
+      score: Number.isFinite(book.recommendationScore) ? book.recommendationScore : null,
+    })),
+  });
+  return { ...result, books: result.books.slice(0, limit) };
+}
+
+/** Tạo gợi ý từ kệ, lịch sử mượn và review tốt; cache cho tới lần đăng nhập tiếp theo. */
+async function getPersonalRecommendations(userId, limit = 12, options = {}) {
+  const { allowFallbackWhenDisabled = false, forcePopularFallback = false } = options;
+  if (!config.semanticSearch.enabled && !allowFallbackWhenDisabled) throw new ApiError(503, 'Gợi ý sách đang tạm ẩn.');
   const safeLimit = Math.max(1, Math.min(Number(limit) || 12, 30));
+  if (!forcePopularFallback) {
+    const cached = await readCachedPersonalRecommendations(userId, safeLimit);
+    if (cached) return cached;
+  }
+  const calculationLimit = 30;
   const [loans, shelves, positiveReviews] = await Promise.all([
     Loan.find({
       reader: userId,
@@ -833,15 +906,20 @@ async function getPersonalRecommendations(userId, limit = 12) {
   const excludedSet = new Set(excludedIds);
   const profileIds = [...new Set([...shelfIds, ...borrowedIds, ...reviewedIds].map(String))].slice(0, 100);
 
-  if (profileIds.length === 0) {
+  if (forcePopularFallback || !config.semanticSearch.enabled || profileIds.length === 0) {
     const fallback = await Book.find({ status: 'active', _id: { $nin: excludedIds } })
       .sort({ borrowCount: -1, createdAt: -1 })
-      .limit(safeLimit)
+      .limit(calculationLimit)
       .populate('authors', 'name')
       .populate('publisher', 'name')
       .populate('categories', 'name slug')
       .lean();
-    return { books: fallback, reason: 'popular-and-new', excludedCount: excludedSet.size };
+    const reason = profileIds.length === 0 ? 'popular-and-new' : 'popular-fallback';
+    return storePersonalRecommendationSnapshot(userId, {
+      books: fallback,
+      reason,
+      excludedCount: excludedSet.size,
+    }, safeLimit);
   }
 
   const profileBooks = await Book.find({ _id: { $in: profileIds }, status: 'active' })
@@ -855,7 +933,7 @@ async function getPersonalRecommendations(userId, limit = 12) {
     `Nội dung: ${book.description || ''}`,
   ].filter(Boolean).join(' '));
   if (profileTexts.length === 0) {
-    return { books: [], reason: 'no-profile-books', excludedCount: excludedSet.size };
+    return storePersonalRecommendationSnapshot(userId, { books: [], reason: 'no-profile-books', excludedCount: excludedSet.size }, safeLimit);
   }
 
   const serviceUrl = config.semanticSearch.serviceUrl.replace(/\/$/, '');
@@ -868,7 +946,7 @@ async function getPersonalRecommendations(userId, limit = 12) {
         'content-type': 'application/json',
         ...(config.semanticSearch.apiKey ? { 'x-service-key': config.semanticSearch.apiKey } : {}),
       },
-      body: JSON.stringify({ profile_texts: profileTexts, exclude_book_ids: excludedIds, limit: safeLimit }),
+      body: JSON.stringify({ profile_texts: profileTexts, exclude_book_ids: excludedIds, limit: calculationLimit }),
       signal: AbortSignal.timeout(30000),
     });
   } catch (error) {
@@ -898,11 +976,11 @@ async function getPersonalRecommendations(userId, limit = 12) {
     .populate('categories', 'name slug')
     .lean();
   books.sort((a, b) => rankById.get(String(a._id)).index - rankById.get(String(b._id)).index);
-  return {
+  return storePersonalRecommendationSnapshot(userId, {
     books: books.map((book) => ({ ...book, recommendationScore: rankById.get(String(book._id))?.score || 0 })),
     reason: 'personalized',
     excludedCount: excludedSet.size,
-  };
+  }, safeLimit);
 }
 
 /**
@@ -985,6 +1063,7 @@ module.exports = {
   updateBookStatus,
   deleteBook,
   getPublicBooks,
+  searchPublicBooksByContent,
   suggestBooks,
   getHomeBooks,
   getPersonalRecommendations,
