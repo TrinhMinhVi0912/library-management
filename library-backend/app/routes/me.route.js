@@ -6,7 +6,9 @@ const {
 } = require('../validators/user.validator');
 const userController = require('../controllers/user.controller');
 const fineController = require('../controllers/fine.controller');
+const finePaymentController = require('../controllers/fine-payment.controller');
 const { myFinesQuerySchema } = require('../validators/fine.validator');
+const { createMyFinePaymentSchema, finePaymentIdParamSchema } = require('../validators/fine-payment.validator');
 const notificationRouter = require('./notification.route');
 const { meLoanRouter } = require('./loan.route');
 const renewalController = require('../controllers/renewal.controller');
@@ -47,6 +49,8 @@ router.patch('/password', validate(changePasswordSchema), userController.changeP
 router.post('/avatar', uploadAvatar, userController.uploadAvatar);
 
 router.get('/fines', validate(myFinesQuerySchema, 'query'), fineController.getMyFines);
+router.post('/fine-payments', requireRole('reader'), validate(createMyFinePaymentSchema, 'body'), finePaymentController.createMyFinePayment);
+router.get('/fine-payments/:id', requireRole('reader'), validate(finePaymentIdParamSchema, 'params'), finePaymentController.getMyFinePaymentStatus);
 router.get('/renewals', requireRole('reader'), validate(getRenewalsQuerySchema, 'query'), renewalController.getMyRenewals);
 router.post('/renewals/:id/cancel', requireRole('reader'), validate(renewalIdParamSchema, 'params'), renewalController.cancelRenewal);
 router.use('/shelves', shelfRouter);

@@ -31,6 +31,14 @@ class ApiError extends Error {
     return new ApiError(409, message, errors, code);
   }
 
+  static unavailable(message = 'Dịch vụ hiện không khả dụng') {
+    return new ApiError(503, message);
+  }
+
+  static badGateway(message = 'Dịch vụ thanh toán phản hồi lỗi') {
+    return new ApiError(502, message);
+  }
+
   static internal(message = 'Lỗi máy chủ nội bộ') {
     return new ApiError(500, message);
   }

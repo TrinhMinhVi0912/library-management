@@ -8,6 +8,7 @@ const Cart = require('./cart.model');
 const Loan = require('./loan.model');
 const RenewalRequest = require('./renewalRequest.model');
 const Fine = require('./fine.model');
+const FinePayment = require('./finePayment.model');
 const Reservation = require('./reservation.model');
 const Review = require('./review.model');
 const Shelf = require('./shelf.model');
@@ -20,6 +21,7 @@ const ForumReport = require('./forumReport.model');
 const Setting = require('./setting.model');
 const AuditLog = require('./auditLog.model');
 const RefreshToken = require('./refreshToken.model');
+const SearchHistory = require('./searchHistory.model');
 
 module.exports = {
   Counter,
@@ -32,6 +34,7 @@ module.exports = {
   Loan,
   RenewalRequest,
   Fine,
+  FinePayment,
   Reservation,
   Review,
   Shelf,
@@ -44,4 +47,5 @@ module.exports = {
   Setting,
   AuditLog,
   RefreshToken,
+  SearchHistory,
 };

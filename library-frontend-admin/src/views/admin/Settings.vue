@@ -11,6 +11,7 @@ const form = reactive({});
 const original = ref(null);
 const fields = [
   { key: 'maxBooksPerLoan', label: 'Số sách tối đa mỗi phiếu', min: 1, step: 1, group: 'loan' },
+  { key: 'maxActiveBooksPerReader', label: 'Số sách tối đa chờ/đang mượn cùng lúc', min: 1, step: 1, group: 'loan' },
   { key: 'loanDays', label: 'Số ngày mượn', min: 1, step: 1, group: 'loan' },
   { key: 'maxRenewals', label: 'Số lần gia hạn tối đa', min: 0, step: 1, group: 'loan' },
   { key: 'renewDays', label: 'Số ngày mỗi lần gia hạn', min: 1, step: 1, group: 'loan' },

@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const ApiError = require('../api-error');
-const { Fine, User } = require('../models');
+const { Fine, FinePayment, User } = require('../models');
 const notifyService = require('./notify.service');
 const auditService = require('./audit.service');
 const { parsePagination, buildPaginationMeta } = require('../utils/pagination.util');
@@ -62,6 +62,8 @@ async function createManualFine(data, staffId, options = {}) {
 }
 
 async function payFine(fineId, staffId, options = {}) {
+  const activePayment = await FinePayment.exists({ fine: fineId, status: 'pending', expiresAt: { $gt: new Date() } });
+  if (activePayment) throw ApiError.conflict('Khoản phạt đang có link PayOS chờ thanh toán; vui lòng kiểm tra trạng thái trước khi thu tại quầy');
   const session = await mongoose.startSession();
   let fine;
   try {
@@ -69,6 +71,7 @@ async function payFine(fineId, staffId, options = {}) {
       fine = await Fine.findById(fineId).session(session);
       if (!fine) throw ApiError.notFound('Khoản phạt không tồn tại');
       if (fine.status !== 'unpaid') throw ApiError.conflict('Khoản phạt không còn ở trạng thái chưa thu');
+      if (fine.activePaymentId && fine.activePaymentExpiresAt > new Date()) throw ApiError.conflict('Khoản phạt đang có link PayOS chờ thanh toán; vui lòng kiểm tra trạng thái trước khi thu tại quầy');
       const reader = await User.findOneAndUpdate(
         { _id: fine.reader, unpaidFineTotal: { $gte: fine.amount } },
         { $inc: { unpaidFineTotal: -fine.amount } },
@@ -77,6 +80,9 @@ async function payFine(fineId, staffId, options = {}) {
       if (!reader) throw ApiError.conflict('Tổng nợ phạt không khớp; hãy chạy đối soát trước');
       fine.status = 'paid';
       fine.paidAt = new Date();
+      fine.paymentMethod = 'cash';
+      fine.activePaymentId = null;
+      fine.activePaymentExpiresAt = null;
       fine.paidConfirmedBy = staffId;
       await fine.save({ session });
     });
@@ -87,6 +93,8 @@ async function payFine(fineId, staffId, options = {}) {
 }
 
 async function waiveFine(fineId, adminId, reason, options = {}) {
+  const activePayment = await FinePayment.exists({ fine: fineId, status: 'pending', expiresAt: { $gt: new Date() } });
+  if (activePayment) throw ApiError.conflict('Khoản phạt đang có link PayOS chờ thanh toán; vui lòng kiểm tra trạng thái trước khi miễn');
   const session = await mongoose.startSession();
   let fine;
   try {
@@ -94,6 +102,7 @@ async function waiveFine(fineId, adminId, reason, options = {}) {
       fine = await Fine.findById(fineId).session(session);
       if (!fine) throw ApiError.notFound('Khoản phạt không tồn tại');
       if (fine.status !== 'unpaid') throw ApiError.conflict('Chỉ có thể miễn khoản phạt chưa thu');
+      if (fine.activePaymentId && fine.activePaymentExpiresAt > new Date()) throw ApiError.conflict('Khoản phạt đang có link PayOS chờ thanh toán; vui lòng kiểm tra trạng thái trước khi miễn');
       const reader = await User.findOneAndUpdate(
         { _id: fine.reader, unpaidFineTotal: { $gte: fine.amount } },
         { $inc: { unpaidFineTotal: -fine.amount } },
@@ -101,6 +110,8 @@ async function waiveFine(fineId, adminId, reason, options = {}) {
       );
       if (!reader) throw ApiError.conflict('Tổng nợ phạt không khớp; hãy chạy đối soát trước');
       fine.status = 'waived';
+      fine.activePaymentId = null;
+      fine.activePaymentExpiresAt = null;
       fine.waivedReason = reason;
       fine.waivedBy = adminId;
       fine.waivedAt = new Date();

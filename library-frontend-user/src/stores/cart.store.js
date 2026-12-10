@@ -7,7 +7,6 @@ export const useCartStore = defineStore('cart', {
     items: [],
     loading: false,
     error: null,
-    maxBooks: 5,
   }),
 
   getters: {

@@ -1,6 +1,7 @@
 const ApiError = require('../api-error');
 const { Cart, Book, Reservation } = require('../models');
 const settingsService = require('./settings.service');
+const loanEligibilityService = require('./loan-eligibility.service');
 
 /**
  * Lấy giỏ mượn của người dùng, kèm thông tin sách & cờ còn/hết.
@@ -60,7 +61,32 @@ async function addItem(userId, bookId) {
     throw ApiError.badRequest('Sách hiện không khả dụng');
   }
 
-  // 2. A held reservation lets only its reader add the otherwise unavailable copy.
+  // 2. Lấy hoặc tạo giỏ
+  let cart = await Cart.findOne({ user: userId });
+  if (!cart) {
+    cart = new Cart({ user: userId, items: [] });
+  }
+
+  // 3. Không thêm lại quyển đang chờ xử lý, đang mượn hoặc đã ghi nhận mất.
+  const alreadyInCart = cart.items.some(
+    (item) => item.book.toString() === bookId
+  );
+  if (alreadyInCart) {
+    throw ApiError.conflict('Sách đã có trong giỏ mượn');
+  }
+
+  const settings = await settingsService.getSettings();
+  const activeLoans = await loanEligibilityService.getActiveLoans(userId);
+  const blockedBookIds = await loanEligibilityService.getBlockedBookIds(
+    userId,
+    new Set([String(bookId)]),
+    activeLoans
+  );
+  if (blockedBookIds.has(String(bookId))) {
+    throw ApiError.conflict('Bạn chỉ có thể mượn lại sách sau khi đã trả sách; sách đang chờ xử lý, đang mượn hoặc đã ghi nhận mất không thể thêm vào giỏ');
+  }
+
+  // 4. A held reservation lets only its reader add the otherwise unavailable copy.
   const hasHeldReservation = book.availableCopies <= 0 && await Reservation.exists({
     reader: userId,
     book: bookId,
@@ -71,26 +97,16 @@ async function addItem(userId, bookId) {
     throw ApiError.badRequest('Sách đã hết, không thể thêm vào giỏ');
   }
 
-  // 3. Lấy hoặc tạo giỏ
-  let cart = await Cart.findOne({ user: userId });
-  if (!cart) {
-    cart = new Cart({ user: userId, items: [] });
+  // 5. Kiểm tra giới hạn theo từng phiếu và tổng số sách chờ/đang mượn.
+  const maxBooksPerLoan = settings.maxBooksPerLoan;
+  const maxActiveBooks = settings.maxActiveBooksPerReader ?? maxBooksPerLoan;
+  if (cart.items.length >= maxBooksPerLoan) {
+    throw ApiError.badRequest(`Giỏ mượn đã đầy (tối đa ${maxBooksPerLoan} cuốn mỗi phiếu)`);
   }
-
-  // 4. Kiểm tra chưa có trong giỏ
-  const alreadyInCart = cart.items.some(
-    (item) => item.book.toString() === bookId
-  );
-  if (alreadyInCart) {
-    throw ApiError.conflict('Sách đã có trong giỏ mượn');
-  }
-
-  // 5. Kiểm tra giỏ < maxBooksPerLoan
-  const settings = await settingsService.getSettings();
-  const maxBooks = settings.maxBooksPerLoan;
-  if (cart.items.length >= maxBooks) {
+  const currentCount = loanEligibilityService.countOutstandingBooks(activeLoans);
+  if (currentCount + cart.items.length + 1 > maxActiveBooks) {
     throw ApiError.badRequest(
-      `Giỏ mượn đã đầy (tối đa ${maxBooks} cuốn)`
+      `Bạn đang có ${currentCount} cuốn chờ/đang mượn. Giới hạn cùng lúc là ${maxActiveBooks} cuốn.`
     );
   }
 

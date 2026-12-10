@@ -199,6 +199,7 @@ async function seedSettings() {
   console.log('\n📌 1. Seed Cấu hình hệ thống (Settings)...');
   const setting = await Setting.create({
     maxBooksPerLoan: 5,
+    maxActiveBooksPerReader: 5,
     loanDays: 14,
     maxRenewals: 2,
     renewDays: 7,
@@ -209,7 +210,7 @@ async function seedSettings() {
     lostBookProcessingFee: 20000,
   });
   console.log('  → Đã khởi tạo cấu hình hệ thống mặc định:');
-  console.log('    • Tối đa 5 sách/phiếu, mượn 14 ngày, gia hạn tối đa 2 lần (7 ngày/lần)');
+  console.log('    • Tối đa 5 sách/yêu cầu và 5 sách chờ/đang mượn cùng lúc; mượn 14 ngày, gia hạn tối đa 2 lần (7 ngày/lần)');
   console.log('    • Giữ sách đặt trước 3 ngày, phạt trễ 2.000đ/ngày');
   return setting;
 }

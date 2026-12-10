@@ -1,6 +1,7 @@
 <script setup>
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import EmptyState from "@/components/common/EmptyState.vue";
 import Pagination from "@/components/common/Pagination.vue";
 import FineBadge from "@/components/loan/FineBadge.vue";
@@ -9,6 +10,8 @@ import { useAuthStore } from "@/stores/auth.store";
 import { formatDate, formatMoney } from "@/utils/format";
 
 const authStore = useAuthStore();
+const route = useRoute();
+const router = useRouter();
 
 const fines = ref([]);
 const meta = ref({ page: 1, limit: 10, total: 0, totalPages: 1 });
@@ -16,6 +19,14 @@ const loading = ref(false);
 const error = ref(null);
 const currentStatus = ref("all"); // 'all' | 'unpaid' | 'paid' | 'waived'
 const currentPage = ref(1);
+const paymentLoadingFineId = ref(null);
+const paymentNotice = ref(null);
+const activePayment = ref(null);
+const paymentDialogOpen = ref(false);
+let paymentPollTimer = null;
+let paymentPollInFlight = false;
+let payosCheckout = null;
+let payosScriptPromise = null;
 
 // Thống kê tổng hợp
 const allFinesSummary = ref({
@@ -155,6 +166,159 @@ function handlePageChange(newPage) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+async function payOnline(fine) {
+  paymentLoadingFineId.value = fine._id;
+  paymentNotice.value = null;
+  try {
+    const payment = await fineService.createFinePayment(fine._id);
+    if (!payment?.checkoutUrl) throw new Error("Không nhận được đường dẫn thanh toán.");
+    activePayment.value = payment;
+    paymentLoadingFineId.value = null;
+    await router.replace({ query: { ...route.query, paymentId: payment._id } });
+    paymentNotice.value = { type: "info", text: "Đang chờ xác nhận thanh toán…" };
+    startPaymentPolling(payment._id);
+    await openPaymentFrame(payment);
+  } catch (err) {
+    paymentNotice.value = {
+      type: "danger",
+      text: err.response?.data?.message || err.message || "Không thể tạo yêu cầu thanh toán.",
+    };
+    paymentLoadingFineId.value = null;
+  }
+}
+
+function loadPayosCheckout() {
+  if (window.PayOSCheckout) return Promise.resolve(window.PayOSCheckout);
+  if (payosScriptPromise) return payosScriptPromise;
+  payosScriptPromise = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://cdn.payos.vn/payos-checkout/v1/stable/payos-initialize.js";
+    script.async = true;
+    script.onload = () => window.PayOSCheckout
+      ? resolve(window.PayOSCheckout)
+      : reject(new Error("Không tải được giao diện thanh toán."));
+    script.onerror = () => {
+      payosScriptPromise = null;
+      reject(new Error("Không tải được giao diện thanh toán."));
+    };
+    document.head.appendChild(script);
+  });
+  return payosScriptPromise;
+}
+
+async function openPaymentFrame(payment) {
+  paymentDialogOpen.value = true;
+  await nextTick();
+  try {
+    const checkout = await loadPayosCheckout();
+    const returnUrl = new URL(window.location.href);
+    returnUrl.searchParams.set("paymentId", payment._id);
+    returnUrl.searchParams.delete("cancelled");
+    payosCheckout = checkout.usePayOS({
+      RETURN_URL: returnUrl.toString(),
+      ELEMENT_ID: "payos-checkout-frame",
+      CHECKOUT_URL: payment.checkoutUrl,
+      embedded: true,
+      onSuccess: () => {
+        paymentNotice.value = { type: "info", text: "Đang xác nhận giao dịch…" };
+        paymentDialogOpen.value = false;
+        payosCheckout = null;
+        pollPaymentStatus(payment._id);
+      },
+      onCancel: () => {
+        paymentNotice.value = { type: "warning", text: "Bạn đã hủy thanh toán. Khoản phạt vẫn chưa được thanh toán." };
+        paymentDialogOpen.value = false;
+        payosCheckout = null;
+        pollPaymentStatus(payment._id);
+      },
+      onExit: () => {
+        paymentDialogOpen.value = false;
+        payosCheckout = null;
+      },
+    });
+    payosCheckout.open();
+  } catch (err) {
+    payosScriptPromise = null;
+    paymentDialogOpen.value = false;
+    paymentNotice.value = {
+      type: "danger",
+      text: err.message || "Không thể mở giao diện thanh toán. Vui lòng thử lại.",
+    };
+  }
+}
+
+function closePaymentFrame() {
+  try {
+    payosCheckout?.exit();
+  } catch {
+    // SDK có thể đã tự đóng iframe sau khi người dùng thanh toán/hủy.
+  }
+  payosCheckout = null;
+  paymentDialogOpen.value = false;
+}
+
+function stopPaymentPolling() {
+  if (paymentPollTimer) window.clearInterval(paymentPollTimer);
+  paymentPollTimer = null;
+  paymentPollInFlight = false;
+}
+
+function startPaymentPolling(paymentId) {
+  if (paymentPollTimer) window.clearInterval(paymentPollTimer);
+  pollPaymentStatus(paymentId);
+  paymentPollTimer = window.setInterval(() => pollPaymentStatus(paymentId), 4000);
+}
+
+async function pollPaymentStatus(paymentId) {
+  if (paymentPollInFlight) return;
+  paymentPollInFlight = true;
+  try {
+    const payment = await fineService.getFinePaymentStatus(paymentId);
+    activePayment.value = payment;
+    if (payment.status === "paid") {
+      stopPaymentPolling();
+      paymentNotice.value = { type: "success", text: "Thanh toán đã được xác nhận. Khoản phạt của bạn đã được cập nhật." };
+      closePaymentFrame();
+      await refreshAll();
+      await authStore.fetchMe?.().catch(() => {});
+      clearPaymentQuery();
+    } else if (["cancelled", "expired", "failed"].includes(payment.status)) {
+      stopPaymentPolling();
+      closePaymentFrame();
+      paymentNotice.value = {
+        type: "warning",
+        text: payment.status === "cancelled"
+          ? "Bạn đã hủy thanh toán. Khoản phạt vẫn chưa được thanh toán."
+          : "Link thanh toán đã hết hạn hoặc không còn hiệu lực. Bạn có thể tạo link mới.",
+      };
+      clearPaymentQuery();
+    }
+  } catch (err) {
+    // Mất mạng tạm thời không kết thúc polling; sẽ thử lại sau 4 giây.
+    if (err.response?.status === 404) {
+      stopPaymentPolling();
+      paymentNotice.value = { type: "danger", text: "Không tìm thấy giao dịch thanh toán này." };
+      clearPaymentQuery();
+    }
+  } finally {
+    paymentPollInFlight = false;
+  }
+}
+
+function clearPaymentQuery() {
+  const query = { ...route.query };
+  delete query.paymentId;
+  delete query.cancelled;
+  router.replace({ query });
+}
+
+function beginPaymentPolling() {
+  const paymentId = typeof route.query.paymentId === "string" ? route.query.paymentId : null;
+  if (!paymentId) return;
+  paymentNotice.value = { type: "info", text: "Đang kiểm tra trạng thái thanh toán…" };
+  startPaymentPolling(paymentId);
+}
+
 async function refreshAll() {
   await Promise.all([fetchFines(), loadSummary()]);
 }
@@ -165,7 +329,10 @@ watch(currentPage, () => {
 
 onMounted(() => {
   refreshAll();
+  beginPaymentPolling();
 });
+
+onUnmounted(stopPaymentPolling);
 </script>
 
 <template>
@@ -208,6 +375,24 @@ onMounted(() => {
       </div>
     </header>
 
+    <div
+      v-if="paymentNotice"
+      class="alert shadow-sm mb-4"
+      :class="`alert-${paymentNotice.type}`"
+      role="status"
+      aria-live="polite"
+    >
+      {{ paymentNotice.text }}
+      <button
+        v-if="activePayment?.status === 'pending' && !paymentDialogOpen"
+        class="btn btn-sm btn-outline-primary ms-2"
+        type="button"
+        @click="openPaymentFrame(activePayment)"
+      >
+        Mở lại thanh toán
+      </button>
+    </div>
+
     <!-- Lưu ý quan trọng về phương thức thanh toán -->
     <div
       class="alert alert-info d-flex align-items-start gap-3 shadow-sm mb-4"
@@ -223,15 +408,13 @@ onMounted(() => {
           Quy định thanh toán tiền phạt
         </h2>
         <p class="mb-1 text-dark">
-          Hiện tại Thư viện
-          <strong>chỉ thu tiền phạt trực tiếp tại quầy thủ thư</strong>, không
-          áp dụng thanh toán online. Vui lòng đến quầy dịch vụ trong giờ làm
-          việc để nộp phạt. Sau khi hoàn tất, thủ thư sẽ cập nhật biên nhận và
-          xác nhận gạch nợ trên hệ thống.
+          Bạn có thể thanh toán từng khoản phạt trực tuyến hoặc nộp trực tiếp
+          tại quầy thủ thư. Trạng thái khoản phạt chỉ được cập nhật sau khi hệ
+          thống xác nhận giao dịch.
         </p>
         <small class="text-muted">
-          Giờ mở cửa phục vụ: <strong>07:30 - 17:00</strong> từ Thứ Hai đến Thứ
-          Bảy.
+          Nếu thanh toán tại quầy, giờ mở cửa phục vụ là
+          <strong>07:30 - 17:00</strong> từ Thứ Hai đến Thứ Bảy.
         </small>
       </div>
     </div>
@@ -268,8 +451,8 @@ onMounted(() => {
             Kiểm tra giỏ mượn
           </RouterLink>
           <span class="text-muted small"
-            >Vui lòng nộp phạt tại quầy để hệ thống tự động mở lại quyền mượn
-            sách.</span
+            >Sau khi thanh toán được xác nhận, quyền mượn sách sẽ được cập nhật
+            tự động.</span
           >
         </div>
       </div>
@@ -486,7 +669,7 @@ onMounted(() => {
                 <th scope="col" class="text-end" style="width: 130px">
                   Số tiền
                 </th>
-                <th scope="col" class="text-center" style="width: 150px">
+                <th scope="col" class="text-center" style="width: 190px">
                   Trạng thái
                 </th>
               </tr>
@@ -589,6 +772,17 @@ onMounted(() => {
                 <!-- Trạng thái -->
                 <td class="text-center">
                   <FineBadge :status="fine.status" />
+                  <button
+                    v-if="fine.status === 'unpaid'"
+                    class="btn btn-primary btn-sm d-block mx-auto mt-2"
+                    type="button"
+                    :disabled="paymentLoadingFineId === fine._id"
+                    @click="payOnline(fine)"
+                  >
+                    <span v-if="paymentLoadingFineId === fine._id" class="spinner-border spinner-border-sm me-1" aria-hidden="true" />
+                    <i v-else class="bi bi-credit-card me-1" aria-hidden="true" />
+                    Thanh toán
+                  </button>
                 </td>
               </tr>
             </tbody>
@@ -669,6 +863,17 @@ onMounted(() => {
               <i class="bi bi-info-circle me-1" />
               Miễn: {{ fine.waivedReason || "Theo quyết định thư viện" }}
             </div>
+            <button
+              v-if="fine.status === 'unpaid'"
+              class="btn btn-primary btn-sm w-100 mt-3"
+              type="button"
+              :disabled="paymentLoadingFineId === fine._id"
+              @click="payOnline(fine)"
+            >
+              <span v-if="paymentLoadingFineId === fine._id" class="spinner-border spinner-border-sm me-1" aria-hidden="true" />
+              <i v-else class="bi bi-credit-card me-1" aria-hidden="true" />
+              Thanh toán
+            </button>
           </div>
         </div>
       </div>
@@ -686,6 +891,38 @@ onMounted(() => {
         />
       </div>
     </div>
+
+    <Teleport to="body">
+      <div
+        v-if="paymentDialogOpen"
+        class="payment-overlay"
+        role="presentation"
+        @click.self="closePaymentFrame"
+      >
+        <section
+          class="payment-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="payment-dialog-title"
+        >
+          <header class="payment-dialog-header">
+            <div>
+              <h2 id="payment-dialog-title">Thanh toán khoản phạt</h2>
+              <p class="mb-0">Hoàn tất giao dịch trong khung thanh toán bên dưới.</p>
+            </div>
+            <button
+              class="payment-dialog-close"
+              type="button"
+              aria-label="Đóng cửa sổ thanh toán"
+              @click="closePaymentFrame"
+            >
+              <i class="bi bi-x-lg" aria-hidden="true" />
+            </button>
+          </header>
+          <div id="payos-checkout-frame" class="payment-frame" />
+        </section>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -699,12 +936,81 @@ onMounted(() => {
     radial-gradient(ellipse at 50% 0%, rgb(13 61 83 / 24%), transparent 42%),
     #041321;
 }
+.payment-overlay {
+  position: fixed;
+  z-index: 2000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(1 9 18 / 78%);
+  backdrop-filter: blur(6px);
+}
+.payment-dialog {
+  display: flex;
+  width: min(92vw, 900px);
+  max-height: min(94vh, 1000px);
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgb(75 201 220 / 35%);
+  border-radius: 1rem;
+  background: #081d31;
+  color: #e9f7fc;
+  box-shadow: 0 1.5rem 5rem rgb(0 0 0 / 48%);
+}
+.payment-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid rgb(119 177 202 / 18%);
+}
+.payment-dialog-header h2 { margin: 0 0 .25rem; color: #e9f7fc; font-size: 1.05rem; font-weight: 700; }
+:global(html[data-theme='light']) .payment-dialog-header h2 { color: #e9f7fc !important; }
+.payment-dialog-header p { color: #9eb4c3; font-size: .85rem; }
+.payment-dialog-close {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid rgb(119 177 202 / 25%);
+  border-radius: 50%;
+  background: transparent;
+  color: #c7e0ec;
+}
+.payment-dialog-close:hover { background: rgb(73 159 185 / 15%); color: #fff; }
+.payment-frame { min-height: min(82vh, 850px); overflow: auto; background: #fff; }
+.payment-frame :deep(iframe) {
+  display: block;
+  width: 74.1% !important;
+  min-height: min(60.7vh, 630px);
+  margin-inline: auto;
+  border: 0;
+  zoom: 1.35;
+}
+@media (max-width: 575.98px) {
+  .payment-overlay { padding: .5rem; }
+  .payment-dialog { width: 100%; max-height: 96vh; border-radius: .75rem; }
+  .payment-dialog-header { padding: .85rem 1rem; }
+  .payment-frame { min-height: min(78vh, 680px); }
+  .payment-frame :deep(iframe) {
+    width: 82% !important;
+    min-height: min(64vh, 560px);
+    zoom: 1.22;
+  }
+}
 .my-fines-view::before {
   position: absolute;
   z-index: -1;
-  inset: 0 -100vw;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 100vw;
   background: inherit;
   content: "";
+  transform: translateX(-50%);
 }
 .my-fines-view :deep(.breadcrumb-item),
 .my-fines-view :deep(.breadcrumb-item.active) {

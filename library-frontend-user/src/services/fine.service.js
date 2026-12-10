@@ -15,6 +15,14 @@ export const fineService = {
       meta: getMeta(response) || { page: 1, limit: 20, total: 0, totalPages: 1 },
     };
   },
+  async createFinePayment(fineId) {
+    const response = await api.post('/me/fine-payments', { fineId });
+    return getData(response);
+  },
+  async getFinePaymentStatus(paymentId) {
+    const response = await api.get(`/me/fine-payments/${paymentId}`);
+    return getData(response);
+  },
 };
 
 export default fineService;

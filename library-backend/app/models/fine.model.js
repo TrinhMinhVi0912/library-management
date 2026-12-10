@@ -49,6 +49,20 @@ const fineSchema = new mongoose.Schema(
     paidAt: {
       type: Date,
     },
+    paymentMethod: {
+      type: String,
+      enum: ['cash', 'payos'],
+      default: null,
+    },
+    activePaymentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'FinePayment',
+      default: null,
+    },
+    activePaymentExpiresAt: {
+      type: Date,
+      default: null,
+    },
     paidConfirmedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

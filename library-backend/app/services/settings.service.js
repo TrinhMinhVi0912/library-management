@@ -33,6 +33,7 @@ async function getPublicLoanPolicy() {
   const settings = await getSettings();
   return {
     maxBooksPerLoan: settings.maxBooksPerLoan,
+    maxActiveBooksPerReader: settings.maxActiveBooksPerReader,
     loanDays: settings.loanDays,
     maxRenewals: settings.maxRenewals,
     renewDays: settings.renewDays,

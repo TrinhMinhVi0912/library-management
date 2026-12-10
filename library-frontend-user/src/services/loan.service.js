@@ -12,7 +12,8 @@ const loanService = {
   },
 
   async addToCart(bookId) {
-    const response = await api.post('/cart/items', { bookId });
+    // Lỗi thao tác được cart store/view hiển thị; tránh toast lặp từ interceptor.
+    const response = await api.post('/cart/items', { bookId }, { silent: true });
     return getData(response) || { items: [] };
   },
 

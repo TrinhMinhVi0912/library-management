@@ -21,7 +21,11 @@ export function configureApiAuth(handlers = {}) {
 }
 
 function showApiError(error, request) {
-  if (request?.silent) return;
+  const isCartAddRequest = request?.method?.toLowerCase() === 'post'
+    && String(request?.url || '').replace(/\/$/, '').endsWith('/cart/items');
+  // Lỗi thêm giỏ được trang gọi thao tác hiển thị cùng nội dung nghiệp vụ.
+  // Chặn tại interceptor theo endpoint để không phụ thuộc custom Axios config.
+  if (request?.silent || isCartAddRequest) return;
 
   const message = error.response?.data?.message
     || (error.response ? 'Đã xảy ra lỗi khi xử lý yêu cầu.' : 'Không thể kết nối đến máy chủ. Vui lòng thử lại.');

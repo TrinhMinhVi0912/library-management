@@ -7,6 +7,11 @@ const settingSchema = new mongoose.Schema(
       default: 5,
       min: 1,
     },
+    maxActiveBooksPerReader: {
+      type: Number,
+      default: 5,
+      min: 1,
+    },
     loanDays: {
       type: Number,
       default: 14,

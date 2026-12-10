@@ -7,6 +7,7 @@ const countersService = require('./counters.service');
 const auditService = require('./audit.service');
 const fineService = require('./fine.service');
 const reservationService = require('./reservation.service');
+const loanEligibilityService = require('./loan-eligibility.service');
 const codeUtil = require('../utils/code.util');
 const { parsePagination, buildPaginationMeta } = require('../utils/pagination.util');
 
@@ -17,7 +18,8 @@ const { parsePagination, buildPaginationMeta } = require('../utils/pagination.ut
  * 1. User active, không bị khóa
  * 2. Nợ phạt = 0 (unpaidFineTotal === 0)
  * 3. Không có sách đang mượn quá hạn
- * 4. Tổng sách đang mượn + đang chờ duyệt + yêu cầu mới <= maxBooksPerLoan trong settings
+ * 4. Mỗi phiếu không vượt maxBooksPerLoan; tổng sách chờ/đang mượn không vượt maxActiveBooksPerReader
+ * 5. Không gửi yêu cầu trùng sách đang chờ/đang mượn; sách đã mất không thể mượn lại
  * 
  * Tạo phiếu mượn với snapshot tên/giá, xóa giỏ mượn, thông báo nhân viên & emit counters
  * 
@@ -26,130 +28,145 @@ const { parsePagination, buildPaginationMeta } = require('../utils/pagination.ut
  * @returns {Promise<object>} Phiếu mượn đã tạo
  */
 async function submitLoan(userId, data = {}) {
-  // 1. Kiểm tra tài khoản độc giả
-  const user = await User.findById(userId);
-  if (!user) {
-    throw ApiError.notFound('Người dùng không tồn tại');
-  }
-  if (user.status !== 'active') {
-    throw ApiError.forbidden('Tài khoản của bạn đang bị khóa, không thể mượn sách');
-  }
-  if ((user.unpaidFineTotal || 0) > 0) {
-    throw ApiError.badRequest('Bạn đang có tiền phạt chưa thanh toán, vui lòng thanh toán trước khi mượn sách');
-  }
+  const session = await mongoose.startSession();
+  let user;
+  let loan;
+  let submittedItemCount = 0;
+  try {
+    await session.withTransaction(async () => {
+      // Ghi vào document độc giả để các yêu cầu gửi đồng thời được tuần tự hóa.
+      const lockResult = await User.updateOne({ _id: userId }, { $inc: { __v: 1 } }, { session });
+      if (!lockResult.matchedCount) throw ApiError.notFound('Người dùng không tồn tại');
 
-  // 2. Kiểm tra sách mượn quá hạn
-  const hasOverdue = await Loan.exists({
-    reader: userId,
-    $or: [
-      { status: 'overdue' },
-      {
-        status: 'borrowing',
-        items: {
-          $elemMatch: {
-            status: 'borrowing',
-            dueDate: { $lt: new Date() },
-          },
-        },
-      },
-    ],
-  });
-  if (hasOverdue) {
-    throw ApiError.badRequest('Bạn đang có sách mượn quá hạn chưa trả, không thể mượn thêm sách');
-  }
-
-  // 3. Lấy sách từ giỏ mượn hoặc từ data.items
-  let rawItems = [];
-  if (data.items && Array.isArray(data.items) && data.items.length > 0) {
-    rawItems = data.items;
-  } else {
-    const cart = await Cart.findOne({ user: userId }).populate('items.book');
-    if (cart && cart.items) {
-      rawItems = cart.items;
-    }
-  }
-
-  if (!rawItems || rawItems.length === 0) {
-    throw ApiError.badRequest('Giỏ mượn đang trống');
-  }
-
-  // Kiểm tra tính khả dụng của từng cuốn sách và tạo snapshot
-  const resolvedItems = [];
-  const requestAt = new Date();
-  for (const item of rawItems) {
-    const bookDoc = item.book && item.book._id ? item.book : await Book.findById(item.book || item);
-    if (!bookDoc) {
-      throw ApiError.badRequest('Sách trong giỏ mượn không tồn tại trong hệ thống');
-    }
-    if (bookDoc.status !== 'active') {
-      throw ApiError.badRequest(`Sách "${bookDoc.title}" hiện không khả dụng`);
-    }
-    const heldReservation = bookDoc.availableCopies <= 0 && await Reservation.exists({
-      reader: userId,
-      book: bookDoc._id,
-      status: 'available',
-      holdUntil: { $gt: requestAt },
-    });
-    if (bookDoc.availableCopies <= 0 && !heldReservation) {
-      throw ApiError.badRequest(`Sách "${bookDoc.title}" hiện đã hết bản sao có thể mượn`);
-    }
-
-    resolvedItems.push({
-      book: bookDoc._id,
-      titleSnapshot: bookDoc.title,
-      priceSnapshot: bookDoc.price || 0,
-      status: 'pending',
-    });
-  }
-
-  // 4. Kiểm tra giới hạn số lượng sách (đang mượn + đang chờ + mới <= maxBooksPerLoan)
-  const settings = await settingsService.getSettings();
-  const maxBooks = settings.maxBooksPerLoan;
-
-  const activeLoans = await Loan.find({
-    reader: userId,
-    status: { $in: ['pending', 'approved', 'borrowing', 'overdue'] },
-  });
-
-  let currentCount = 0;
-  for (const activeLoan of activeLoans) {
-    for (const it of activeLoan.items) {
-      if (['pending', 'borrowing'].includes(it.status)) {
-        currentCount += 1;
+      user = await User.findById(userId).session(session);
+      if (!user) throw ApiError.notFound('Người dùng không tồn tại');
+      if (user.status !== 'active') {
+        throw ApiError.forbidden('Tài khoản của bạn đang bị khóa, không thể mượn sách');
       }
-    }
+      if ((user.unpaidFineTotal || 0) > 0) {
+        throw ApiError.badRequest('Bạn đang có tiền phạt chưa thanh toán, vui lòng thanh toán trước khi mượn sách');
+      }
+
+      const overdueQuery = Loan.exists({
+        reader: userId,
+        $or: [
+          { status: 'overdue' },
+          {
+            status: 'borrowing',
+            items: { $elemMatch: { status: 'borrowing', dueDate: { $lt: new Date() } } },
+          },
+        ],
+      });
+      if (await overdueQuery.session(session)) {
+        throw ApiError.badRequest('Bạn đang có sách mượn quá hạn chưa trả, không thể mượn thêm sách');
+      }
+
+      let rawItems = [];
+      if (data.items && Array.isArray(data.items) && data.items.length > 0) {
+        rawItems = data.items;
+      } else {
+        const cartQuery = Cart.findOne({ user: userId }).populate('items.book');
+        const cart = await cartQuery.session(session);
+        if (cart?.items) rawItems = cart.items;
+      }
+      if (!rawItems.length) throw ApiError.badRequest('Giỏ mượn đang trống');
+
+      const requestedBookIds = rawItems.map((item) => {
+        const book = item.book || item;
+        return String(book?._id || book);
+      });
+      if (new Set(requestedBookIds).size !== requestedBookIds.length) {
+        throw ApiError.conflict('Mỗi yêu cầu chỉ được có một bản của cùng đầu sách');
+      }
+
+      const resolvedItems = [];
+      const requestAt = new Date();
+      for (const item of rawItems) {
+        const bookValue = item.book || item;
+        const bookDoc = bookValue?._id
+          ? bookValue
+          : await Book.findById(bookValue).session(session);
+        if (!bookDoc) throw ApiError.badRequest('Sách trong giỏ mượn không tồn tại trong hệ thống');
+        if (bookDoc.status !== 'active') {
+          throw ApiError.badRequest(`Sách "${bookDoc.title}" hiện không khả dụng`);
+        }
+        const heldReservationQuery = Reservation.exists({
+          reader: userId,
+          book: bookDoc._id,
+          status: 'available',
+          holdUntil: { $gt: requestAt },
+        });
+        const heldReservation = bookDoc.availableCopies <= 0
+          && await heldReservationQuery.session(session);
+        if (bookDoc.availableCopies <= 0 && !heldReservation) {
+          throw ApiError.badRequest(`Sách "${bookDoc.title}" hiện đã hết bản sao có thể mượn`);
+        }
+        resolvedItems.push({
+          book: bookDoc._id,
+          titleSnapshot: bookDoc.title,
+          priceSnapshot: bookDoc.price || 0,
+          status: 'pending',
+        });
+      }
+
+      const settings = await settingsService.getSettings();
+      const activeLoans = await loanEligibilityService.getActiveLoans(userId, session);
+      const requestedIds = new Set(requestedBookIds);
+      const blockedBookIds = await loanEligibilityService.getBlockedBookIds(
+        userId,
+        requestedIds,
+        activeLoans,
+        session
+      );
+      if (blockedBookIds.size) {
+        const blockedBook = resolvedItems.find((item) => blockedBookIds.has(String(item.book)));
+        const lostBookQuery = Loan.exists({
+          reader: userId,
+          items: { $elemMatch: { book: blockedBook.book, status: 'lost' } },
+        });
+        const isLost = await lostBookQuery.session(session);
+        throw ApiError.conflict(isLost
+          ? `Sách "${blockedBook.titleSnapshot}" đã được ghi nhận mất nên không thể mượn lại`
+          : `Bạn đang có yêu cầu còn hiệu lực hoặc đang mượn sách "${blockedBook.titleSnapshot}". Chỉ được mượn lại sau khi đã trả sách`);
+      }
+
+      const maxBooksPerLoan = settings.maxBooksPerLoan;
+      if (resolvedItems.length > maxBooksPerLoan) {
+        throw ApiError.badRequest(`Mỗi phiếu mượn tối đa ${maxBooksPerLoan} cuốn`);
+      }
+
+      const currentCount = loanEligibilityService.countOutstandingBooks(activeLoans);
+      const maxActiveBooks = settings.maxActiveBooksPerReader ?? maxBooksPerLoan;
+      if (currentCount + resolvedItems.length > maxActiveBooks) {
+        throw ApiError.badRequest(
+          `Bạn đang có ${currentCount} cuốn chờ/đang mượn. Giới hạn cùng lúc là ${maxActiveBooks} cuốn; yêu cầu này thêm ${resolvedItems.length} cuốn.`
+        );
+      }
+
+      const code = await codeUtil.nextCode('loan', session);
+      submittedItemCount = resolvedItems.length;
+      [loan] = await Loan.create([{
+        code,
+        reader: userId,
+        status: 'pending',
+        items: resolvedItems,
+        expectedPickupDate: data.expectedPickupDate,
+        requestNote: data.requestNote || data.note || '',
+        createdAt: requestAt,
+      }], { session });
+
+      await Cart.updateOne({ user: userId }, { $set: { items: [] } }, { session });
+    });
+  } finally {
+    await session.endSession();
   }
 
-  const newCount = resolvedItems.length;
-  if (currentCount + newCount > maxBooks) {
-    throw ApiError.badRequest(
-      `Vượt quá giới hạn mượn sách (đang mượn/chờ duyệt: ${currentCount}, yêu cầu mới: ${newCount}, tối đa: ${maxBooks})`
-    );
-  }
-
-  // 5. Sinh mã phiếu mượn tự tăng (PM000001)
-  const code = await codeUtil.nextCode('loan');
-
-  // 6. Tạo phiếu mượn mới ở trạng thái pending
-  const loan = await Loan.create({
-    code,
-    reader: userId,
-    status: 'pending',
-    items: resolvedItems,
-    expectedPickupDate: data.expectedPickupDate,
-    requestNote: data.requestNote || data.note || '',
-    createdAt: requestAt,
-  });
-
-  // 7. Xóa giỏ mượn của độc giả
-  await Cart.findOneAndUpdate({ user: userId }, { $set: { items: [] } });
-
-  // 8. Gửi thông báo tới nhân viên và cập nhật số đếm badge
+  // Chỉ phát thông báo sau khi transaction tạo phiếu đã commit.
   const readerName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.code || 'Độc giả';
   await notifyService.notifyStaff({
     type: 'loan',
     title: 'Yêu cầu mượn sách mới',
-    content: `Độc giả ${readerName} đã gửi yêu cầu mượn ${resolvedItems.length} cuốn sách (Mã phiếu: ${code})`,
+    content: `Độc giả ${readerName} đã gửi yêu cầu mượn ${submittedItemCount} cuốn sách (Mã phiếu: ${loan.code})`,
     link: '/admin/requests',
   });
   await countersService.emitStaffCounters();

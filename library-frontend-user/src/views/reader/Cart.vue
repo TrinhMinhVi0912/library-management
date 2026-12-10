@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 import { useToast } from 'vue-toastification';
 import { useAuthStore } from '@/stores/auth.store';
 import { useCartStore } from '@/stores/cart.store';
+import bookService from '@/services/book.service';
 import loanService from '@/services/loan.service';
 import CartItem from '@/components/loan/CartItem.vue';
 import EmptyState from '@/components/common/EmptyState.vue';
@@ -13,6 +14,8 @@ const router = useRouter();
 const toast = useToast();
 const authStore = useAuthStore();
 const cartStore = useCartStore();
+const loanPolicy = ref(null);
+const policyLoading = ref(true);
 
 // Trạng thái form
 const today = dayjs().format('YYYY-MM-DD');
@@ -25,11 +28,38 @@ const submitting = ref(false);
 const removingBookId = ref(null);
 const submitError = ref(null);
 
-// Hạn trả dự kiến = ngày nhận + 14 ngày
-const expectedReturnDate = computed(() => {
-  if (!expectedPickupDate.value) return '—';
-  return formatDate(dayjs(expectedPickupDate.value).add(14, 'day'), 'DD/MM/YYYY');
+const maxBooksPerLoan = computed(() => {
+  const limit = Number(loanPolicy.value?.maxBooksPerLoan);
+  return Number.isFinite(limit) && limit > 0 ? limit : null;
 });
+
+const borrowingLimitText = computed(() => {
+  if (!loanPolicy.value) return '';
+  const perLoan = Number(loanPolicy.value.maxBooksPerLoan);
+  const activeLimit = Number(loanPolicy.value.maxActiveBooksPerReader ?? perLoan);
+  if (perLoan === activeLimit) {
+    return `Mượn tối đa ${perLoan} cuốn (tính cả sách đang chờ duyệt và đang mượn).`;
+  }
+  return `Mỗi phiếu tối đa ${perLoan} cuốn; tổng sách đang chờ/đang mượn tối đa ${activeLimit} cuốn.`;
+});
+
+// Hạn trả dự kiến được tính theo thời hạn hiện hành từ cấu hình thư viện.
+const expectedReturnDate = computed(() => {
+  const loanDays = Number(loanPolicy.value?.loanDays);
+  if (!expectedPickupDate.value || !Number.isFinite(loanDays) || loanDays <= 0) return '—';
+  return formatDate(dayjs(expectedPickupDate.value).add(loanDays, 'day'), 'DD/MM/YYYY');
+});
+
+async function fetchLoanPolicy() {
+  policyLoading.value = true;
+  try {
+    loanPolicy.value = await bookService.getLoanPolicy();
+  } catch {
+    loanPolicy.value = null;
+  } finally {
+    policyLoading.value = false;
+  }
+}
 
 // Kiểm tra điều kiện tài khoản độc giả
 const isAccountLocked = computed(() => {
@@ -126,6 +156,7 @@ async function handleSubmitLoan() {
 
 onMounted(() => {
   cartStore.fetchCart();
+  fetchLoanPolicy();
 });
 </script>
 
@@ -325,13 +356,13 @@ onMounted(() => {
             >
               <div class="d-flex align-items-center justify-content-between mb-2">
                 <span class="fw-semibold text-secondary small">
-                  Danh sách sách chọn mượn ({{ cartStore.count }}/{{ cartStore.maxBooks }})
+                  Danh sách sách chọn mượn ({{ cartStore.count }}/{{ maxBooksPerLoan ?? '—' }})
                 </span>
                 <span
-                  v-if="cartStore.count >= cartStore.maxBooks"
+                  v-if="maxBooksPerLoan && cartStore.count >= maxBooksPerLoan"
                   class="badge bg-warning text-dark small"
                 >
-                  Đã đạt giới hạn tối đa {{ cartStore.maxBooks }} cuốn
+                  Đã đạt giới hạn tối đa {{ maxBooksPerLoan }} cuốn
                 </span>
               </div>
 
@@ -387,7 +418,7 @@ onMounted(() => {
                 <!-- Hạn trả sách dự kiến -->
                 <div class="col-12 col-md-6">
                   <label class="form-label fw-semibold small text-secondary">
-                    Hạn trả dự kiến (14 ngày kể từ ngày nhận)
+                    Hạn trả dự kiến<template v-if="loanPolicy"> ({{ loanPolicy.loanDays }} ngày kể từ ngày nhận)</template>
                   </label>
                   <div class="form-control bg-light text-primary fw-bold">
                     <i
@@ -491,7 +522,10 @@ onMounted(() => {
               </div>
 
               <!-- Chính sách mượn sách thư viện -->
-              <div class="loan-policy-box bg-light rounded-3 p-3 small">
+              <div
+                v-if="loanPolicy"
+                class="loan-policy-box bg-light rounded-3 p-3 small"
+              >
                 <div class="fw-semibold text-dark mb-2 d-flex align-items-center gap-1.5">
                   <i
                     class="bi bi-journal-bookmark text-primary"
@@ -505,21 +539,21 @@ onMounted(() => {
                       class="bi bi-check2 text-success mt-0.5"
                       aria-hidden="true"
                     />
-                    <span>Tối đa <strong>5 cuốn</strong> sách trong cùng một thời điểm.</span>
+                    <span>{{ borrowingLimitText }}</span>
                   </li>
                   <li class="d-flex align-items-start gap-1.5">
                     <i
                       class="bi bi-check2 text-success mt-0.5"
                       aria-hidden="true"
                     />
-                    <span>Thời hạn mượn <strong>14 ngày</strong> (có thể xin gia hạn thêm online tối đa 2 lần).</span>
+                    <span>Thời hạn mượn <strong>{{ loanPolicy.loanDays }} ngày</strong><template v-if="loanPolicy.maxRenewals > 0"> (có thể xin gia hạn online tối đa {{ loanPolicy.maxRenewals }} lần, mỗi lần {{ loanPolicy.renewDays }} ngày)</template>.</span>
                   </li>
                   <li class="d-flex align-items-start gap-1.5">
                     <i
                       class="bi bi-check2 text-success mt-0.5"
                       aria-hidden="true"
                     />
-                    <span>Sách sẽ được giữ tại quầy trong <strong>24 giờ</strong> sau khi đơn mượn được thủ thư duyệt.</span>
+                    <span>Sách được giữ tại quầy trong <strong>{{ loanPolicy.pickupHoldDays }} ngày</strong> sau khi đơn mượn được thủ thư duyệt.</span>
                   </li>
                   <li class="d-flex align-items-start gap-1.5">
                     <i
@@ -530,6 +564,13 @@ onMounted(() => {
                   </li>
                 </ul>
               </div>
+              <p
+                v-else
+                class="small text-muted mb-0"
+                role="status"
+              >
+                {{ policyLoading ? 'Đang tải chính sách mượn sách…' : 'Chưa tải được chính sách mượn sách. Vui lòng tải lại trang để cập nhật.' }}
+              </p>
             </aside>
           </div>
         </div>

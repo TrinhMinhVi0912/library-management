@@ -69,11 +69,17 @@ const config = {
     apiKey: process.env.CLOUDINARY_API_KEY || '',
     apiSecret: process.env.CLOUDINARY_API_SECRET || '',
   },
+  payos: {
+    clientId: process.env.PAYOS_CLIENT_ID || '',
+    apiKey: process.env.PAYOS_API_KEY || '',
+    checksumKey: process.env.PAYOS_CHECKSUM_KEY || '',
+    enabled: Boolean(process.env.PAYOS_CLIENT_ID && process.env.PAYOS_API_KEY && process.env.PAYOS_CHECKSUM_KEY),
+  },
   semanticSearch: {
     enabled: aiFeaturesEnabled,
     serviceUrl: process.env.EMBEDDING_SERVICE_URL || '',
     apiKey: process.env.EMBEDDING_SERVICE_API_KEY || '',
-    scoreThreshold: Number(process.env.EMBEDDING_SCORE_THRESHOLD) || 0.2,
+    scoreThreshold: Number(process.env.EMBEDDING_SCORE_THRESHOLD) || 0.35,
   },
   forumModeration: {
     enabled: aiFeaturesEnabled && process.env.FORUM_MODERATION_ENABLED !== 'false',
@@ -91,8 +97,10 @@ const config = {
     openaiApiKey: process.env.OPENAI_API_KEY || '',
     openaiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
     timeoutMs: Number(process.env.CHATBOT_TIMEOUT_MS) || 20000,
+    plannerEnabled: process.env.CHATBOT_PLANNER_ENABLED !== 'false',
+    plannerTimeoutMs: Number(process.env.CHATBOT_PLANNER_TIMEOUT_MS) || 6000,
     knowledgeTimeoutMs: Number(process.env.CHATBOT_KNOWLEDGE_TIMEOUT_MS) || 6000,
-    maxOutputTokens: Number(process.env.CHATBOT_MAX_OUTPUT_TOKENS) || 700,
+    maxOutputTokens: Number(process.env.CHATBOT_MAX_OUTPUT_TOKENS) || 1100,
     knowledgeScoreThreshold: Number(process.env.CHATBOT_KNOWLEDGE_SCORE_THRESHOLD) || 0.3,
   },
   jobs: {

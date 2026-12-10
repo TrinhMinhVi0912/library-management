@@ -2,6 +2,7 @@ const Joi = require('joi');
 
 const settingsUpdateSchema = Joi.object({
   maxBooksPerLoan: Joi.number().integer().min(1),
+  maxActiveBooksPerReader: Joi.number().integer().min(1),
   loanDays: Joi.number().integer().min(1),
   maxRenewals: Joi.number().integer().min(0),
   renewDays: Joi.number().integer().min(1),
