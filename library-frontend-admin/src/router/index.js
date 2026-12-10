@@ -4,9 +4,6 @@ import { pinia } from '@/stores/pinia';
 import AdminLayout from '@/layouts/AdminLayout.vue';
 import AdminLogin from '@/views/auth/AdminLogin.vue';
 import AdminDashboard from '@/views/admin/Dashboard.vue';
-import AdminRequests from '@/views/admin/Requests.vue';
-import AdminHandover from '@/views/admin/Handover.vue';
-import AdminReturns from '@/views/admin/Returns.vue';
 import AdminRenewals from '@/views/admin/Renewals.vue';
 import AdminLoans from '@/views/admin/Loans.vue';
 import AdminFines from '@/views/admin/Fines.vue';
@@ -35,11 +32,11 @@ const router = createRouter({
       meta: { requiresAuth: true, roles: ['staff', 'admin'] },
       children: [
         { path: '', name: 'admin-dashboard', component: AdminDashboard, meta: { title: 'Tổng quan', roles: ['staff', 'admin'] } },
-        { path: 'requests', name: 'admin-requests', component: AdminRequests, meta: { title: 'Duyệt yêu cầu mượn', roles: ['staff', 'admin'] } },
-        { path: 'handover', name: 'admin-handover', component: AdminHandover, meta: { title: 'Giao sách', roles: ['staff', 'admin'] } },
-        { path: 'returns', name: 'admin-returns', component: AdminReturns, meta: { title: 'Nhận trả sách', roles: ['staff', 'admin'] } },
+        { path: 'requests', redirect: { name: 'admin-loans', query: { panel: 'requests' } } },
+        { path: 'handover', redirect: { name: 'admin-loans', query: { panel: 'handover' } } },
+        { path: 'returns', redirect: { name: 'admin-loans', query: { panel: 'returns' } } },
         { path: 'renewals', name: 'admin-renewals', component: AdminRenewals, meta: { title: 'Duyệt gia hạn', roles: ['staff', 'admin'] } },
-        { path: 'loans', name: 'admin-loans', component: AdminLoans, meta: { title: 'Phiếu mượn', roles: ['staff', 'admin'] } },
+        { path: 'loans', name: 'admin-loans', component: AdminLoans, meta: { title: 'Quản lý mượn trả', roles: ['staff', 'admin'] } },
         { path: 'fines', name: 'admin-fines', component: AdminFines, meta: { title: 'Quản lý phạt', roles: ['staff', 'admin'] } },
         { path: 'books', name: 'admin-books', component: AdminBooks, meta: { title: 'Quản lý sách', roles: ['staff', 'admin'] } },
         { path: 'books/new', name: 'admin-book-create', component: AdminBookEditor, meta: { title: 'Thêm sách', roles: ['staff', 'admin'] } },

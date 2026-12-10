@@ -23,11 +23,8 @@ const mainGroups = [
   {
     label: 'MƯỢN VÀ TRẢ SÁCH',
     links: [
-      { to: '/admin/requests', label: 'Duyệt yêu cầu mượn', icon: 'bi-inbox', counter: 'loans' },
-      { to: '/admin/handover', label: 'Giao sách', icon: 'bi-box-arrow-up-right' },
-      { to: '/admin/returns', label: 'Nhận trả sách', icon: 'bi-arrow-return-left' },
+      { to: '/admin/loans', label: 'Quản lý mượn trả', icon: 'bi-arrow-left-right', counter: 'loans' },
       { to: '/admin/renewals', label: 'Duyệt gia hạn', icon: 'bi-calendar2-check', counter: 'renewals' },
-      { to: '/admin/loans', label: 'Phiếu mượn', icon: 'bi-journal-text' },
       { to: '/admin/fines', label: 'Quản lý phạt', icon: 'bi-cash-coin' },
     ],
   },
