@@ -15,8 +15,13 @@ export async function getDashboardSummary() {
   return response.data?.data || {};
 }
 
-export async function getDashboardCharts(range = '30d') {
-  const response = await api.get('/admin/dashboard/charts', { params: { range } });
+export async function getDashboardCharts(filter = '30d') {
+  const params = typeof filter === 'string'
+    ? { range: filter }
+    : Object.fromEntries(
+      Object.entries(filter || { range: '30d' }).filter(([, value]) => value !== undefined && value !== null && value !== '')
+    );
+  const response = await api.get('/admin/dashboard/charts', { params });
   return response.data?.data || {};
 }
 
@@ -82,6 +87,14 @@ export async function rejectRenewal(id, reason) {
 
 export async function exportLoansReport(params = {}) {
   const response = await api.get('/admin/reports/loans.xlsx', {
+    params,
+    responseType: 'blob',
+  });
+  return response.data;
+}
+
+export async function exportFinesReport(params = {}) {
+  const response = await api.get('/admin/reports/fines.xlsx', {
     params,
     responseType: 'blob',
   });
