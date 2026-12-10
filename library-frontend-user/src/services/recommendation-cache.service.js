@@ -1,4 +1,5 @@
 const STORAGE_KEY = 'library.recommendations.session';
+const CACHE_TTL_MS = 3 * 60 * 1000; // 3 phút để tự làm mới sau khi độc giả tìm kiếm/tương tác
 let inFlightRequest = null;
 let cacheGeneration = 0;
 
@@ -17,7 +18,8 @@ const recommendationCacheService = {
 
     try {
       const cached = JSON.parse(storage.getItem(STORAGE_KEY) || 'null');
-      return cached?.userId === String(userId) && Array.isArray(cached.books) ? cached.books : null;
+      const isFresh = cached?.cachedAt && (Date.now() - cached.cachedAt) < CACHE_TTL_MS;
+      return cached?.userId === String(userId) && Array.isArray(cached.books) && isFresh ? cached.books : null;
     } catch {
       storage.removeItem(STORAGE_KEY);
       return null;
@@ -29,7 +31,7 @@ const recommendationCacheService = {
     if (!storage || !userId || !Array.isArray(books)) return;
 
     try {
-      storage.setItem(STORAGE_KEY, JSON.stringify({ userId: String(userId), books }));
+      storage.setItem(STORAGE_KEY, JSON.stringify({ userId: String(userId), books, cachedAt: Date.now() }));
     } catch {
       // Storage quota or browser privacy settings should not block recommendations.
     }

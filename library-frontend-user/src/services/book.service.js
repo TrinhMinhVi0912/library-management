@@ -33,6 +33,21 @@ const bookService = {
     };
   },
 
+  async getSearchHistory(limit = 8) {
+    const response = await api.get('/books/search-history', { params: { limit } });
+    return getData(response) || [];
+  },
+
+  async deleteSearchHistoryItem(id) {
+    const response = await api.delete(`/books/search-history/${encodeURIComponent(id)}`);
+    return getData(response);
+  },
+
+  async clearSearchHistory() {
+    const response = await api.delete('/books/search-history');
+    return getData(response);
+  },
+
   async getBookByIdOrSlug(idOrSlug) {
     const response = await api.get(`/books/${encodeURIComponent(idOrSlug)}`);
     return getData(response);

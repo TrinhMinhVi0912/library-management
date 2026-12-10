@@ -1,5 +1,6 @@
 const { ok, asyncHandler } = require('../middlewares');
 const bookService = require('../services/book.service');
+const searchHistoryService = require('../services/search-history.service');
 const settingsService = require('../services/settings.service');
 
 /** Public borrowing policy displayed on book detail pages. */
@@ -88,6 +89,17 @@ const deleteBook = asyncHandler(async (req, res) => {
  */
 const getPublicBooks = asyncHandler(async (req, res) => {
   const result = await bookService.getPublicBooks(req.query);
+  if (req.user?.role === 'reader' && req.query.q) {
+    searchHistoryService.recordReaderSearch({
+      userId: req.user._id,
+      query: req.query.q,
+      scope: req.query.scope,
+      page: req.query.page,
+      resultCount: result.meta?.total ?? result.books.length,
+    }).catch((error) => {
+      console.warn('[SearchHistory] Không thể lưu lịch sử tìm kiếm:', error.message);
+    });
+  }
   return ok(res, result.books, result.meta);
 });
 
@@ -113,6 +125,24 @@ const getHomeBooks = asyncHandler(async (_req, res) => {
 const getPersonalRecommendations = asyncHandler(async (req, res) => {
   const result = await bookService.getPersonalRecommendations(req.user._id, req.query.limit);
   return ok(res, result.books, { reason: result.reason, excludedCount: result.excludedCount });
+});
+
+/** Lấy lịch sử tìm kiếm gần đây của độc giả đang đăng nhập. */
+const getSearchHistory = asyncHandler(async (req, res) => {
+  const items = await searchHistoryService.getRecentReaderSearches(req.user._id, req.query.limit || 8);
+  return ok(res, items);
+});
+
+/** Xóa một mục trong lịch sử tìm kiếm của độc giả. */
+const deleteSearchHistoryItem = asyncHandler(async (req, res) => {
+  const result = await searchHistoryService.deleteReaderSearchItem(req.user._id, req.params.id);
+  return ok(res, result);
+});
+
+/** Xóa toàn bộ lịch sử tìm kiếm của độc giả. */
+const clearSearchHistory = asyncHandler(async (req, res) => {
+  const result = await searchHistoryService.clearReaderSearchHistory(req.user._id);
+  return ok(res, result);
 });
 
 /**
@@ -146,6 +176,9 @@ module.exports = {
   suggestBooks,
   getHomeBooks,
   getPersonalRecommendations,
+  getSearchHistory,
+  deleteSearchHistoryItem,
+  clearSearchHistory,
   getBookByIdOrSlug,
   getRelatedBooks,
 };

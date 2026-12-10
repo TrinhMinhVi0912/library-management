@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -24,7 +26,12 @@ KNOWLEDGE_COLLECTION_NAME = os.getenv("QDRANT_KNOWLEDGE_COLLECTION", "library_ch
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333").strip()
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", "").strip() or None
 SERVICE_API_KEY = os.getenv("EMBEDDING_SERVICE_API_KEY", "").strip()
-SCORE_THRESHOLD = float(os.getenv("EMBEDDING_SCORE_THRESHOLD", "0.2"))
+SCORE_THRESHOLD = float(os.getenv("EMBEDDING_SCORE_THRESHOLD", "0.35"))
+BOOK_POINT_NAMESPACE = uuid.UUID("18ab8e50-3a6e-4e1c-95bd-21fa6b793650")
+
+
+def stable_book_point_id(book_id: str) -> str:
+    return str(uuid.uuid5(BOOK_POINT_NAMESPACE, f"library-book:{book_id}"))
 
 runtime: dict[str, Any] = {}
 
@@ -37,6 +44,23 @@ def get_effective_model_limit(model: SentenceTransformer) -> int:
     return max(2, min(model.max_seq_length, int(max_positions) - int(padding_token_id) - 1))
 
 
+SEARCH_FILLER_PREFIX = re.compile(
+    r"^(?:(?:cho\s+(?:tôi|mình)\s+)?(?:tìm(?:\s+kiếm)?|gợi\s+ý|đề\s+xuất|giới\s+thiệu|xem)\s+)?"
+    r"(?:(?:những|các|một\s+số|vài|một)\s+)?"
+    r"(?:(?:quyển|cuốn|đầu|tác\s+phẩm|truyện|tiểu\s+thuyết)\s+)?"
+    r"(?:sách\s+)?"
+    r"(?:(?:nói\s+về|viết\s+về|kể\s+về|liên\s+quan\s+đến|về\s+chủ\s+đề|về\s+đề\s+tài|về|có\s+nội\s+dung|lấy)\s+)?",
+    re.IGNORECASE,
+)
+
+
+def clean_semantic_query(raw_query: str) -> str:
+    """Loại bỏ cụm mở đầu thừa (ví dụ 'Những quyển sách lấy ...') để không làm nhiễu vector ngữ nghĩa."""
+    text = " ".join(raw_query.strip().split())
+    cleaned = SEARCH_FILLER_PREFIX.sub("", text).strip(" ,;:-?!")
+    return cleaned if len(cleaned) >= 2 else text
+
+
 class SearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=500)
     category_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{24}$")
@@ -44,10 +68,34 @@ class SearchRequest(BaseModel):
     publisher_id: str | None = Field(default=None, pattern=r"^[0-9a-fA-F]{24}$")
     year: int | None = Field(default=None, ge=1000, le=2200)
     limit: int = Field(default=1000, ge=1, le=1000)
+    score_threshold: float | None = Field(default=None, ge=0, le=1)
+    relative_drop: float = Field(default=0.14, ge=0, le=1)
+
+
+class BookUpsertRequest(BaseModel):
+    book_id: str = Field(pattern=r"^[0-9a-fA-F]{24}$")
+    title: str = Field(default="", max_length=500)
+    author_text: str = Field(default="", max_length=500)
+    category_names: list[str] = Field(default_factory=list, max_length=30)
+    description: str = Field(default="", max_length=5000)
+    status: str = Field(default="active", pattern=r"^(active|hidden)$")
+    category_ids: list[str] = Field(default_factory=list, max_length=30)
+    author_ids: list[str] = Field(default_factory=list, max_length=30)
+    publisher_id: str | None = Field(default=None)
+    publish_year: int | None = Field(default=None, ge=1000, le=2200)
+
+
+class WeightedTextItem(BaseModel):
+    text: str = Field(min_length=1, max_length=3000)
+    weight: float = Field(default=1.0, gt=0, le=10)
 
 
 class RecommendationRequest(BaseModel):
-    profile_texts: list[str] = Field(min_length=1, max_length=100)
+    profile_texts: list[str] = Field(default_factory=list, max_length=100)
+    long_term_items: list[WeightedTextItem] = Field(default_factory=list, max_length=100)
+    search_items: list[WeightedTextItem] = Field(default_factory=list, max_length=30)
+    long_term_weight: float = Field(default=0.7, ge=0, le=1)
+    search_weight: float = Field(default=0.3, ge=0, le=1)
     exclude_book_ids: list[str] = Field(default_factory=list, max_length=1000)
     limit: int = Field(default=12, ge=1, le=30)
 
@@ -90,8 +138,9 @@ def health() -> dict[str, str]:
 @app.post("/search")
 def search_books(payload: SearchRequest, x_service_key: str | None = Header(default=None)) -> dict[str, Any]:
     verify_service_key(x_service_key)
+    cleaned_query = clean_semantic_query(payload.query)
     query_vector = runtime["model"].encode(
-        tokenize(payload.query.strip()), normalize_embeddings=True, convert_to_numpy=True
+        tokenize(cleaned_query), normalize_embeddings=True, convert_to_numpy=True
     ).tolist()
     conditions: list[models.FieldCondition] = [
         models.FieldCondition(key="status", match=models.MatchValue(value="active"))
@@ -113,13 +162,16 @@ def search_books(payload: SearchRequest, x_service_key: str | None = Header(defa
             key="publish_year", match=models.MatchValue(value=payload.year)
         ))
 
+    effective_threshold = (
+        payload.score_threshold if payload.score_threshold is not None else SCORE_THRESHOLD
+    )
     try:
         result = runtime["qdrant"].query_points(
             collection_name=COLLECTION_NAME,
             query=query_vector,
             query_filter=models.Filter(must=conditions),
             limit=payload.limit,
-            score_threshold=SCORE_THRESHOLD,
+            score_threshold=effective_threshold,
             with_payload=["book_id"],
             with_vectors=False,
         )
@@ -128,29 +180,134 @@ def search_books(payload: SearchRequest, x_service_key: str | None = Header(defa
             status_code=503,
             detail="Chưa có collection sách trong Qdrant hoặc dịch vụ lưu trữ chưa sẵn sàng.",
         ) from error
-    return {
-        "results": [
-            {"book_id": str(point.payload["book_id"]), "score": float(point.score)}
-            for point in result.points
-            if point.payload and point.payload.get("book_id")
-        ]
+
+    points = [
+        {"book_id": str(point.payload["book_id"]), "score": float(point.score)}
+        for point in result.points
+        if point.payload and point.payload.get("book_id")
+    ]
+    if points and payload.relative_drop > 0:
+        min_relative = max(effective_threshold, points[0]["score"] - payload.relative_drop)
+        points = [item for item in points if item["score"] >= min_relative]
+    return {"results": points}
+
+
+@app.post("/books/upsert")
+def upsert_book_vector(
+    payload: BookUpsertRequest,
+    x_service_key: str | None = Header(default=None),
+) -> dict[str, Any]:
+    verify_service_key(x_service_key)
+    parts = [
+        f"Tên sách: {payload.title}",
+        f"Tác giả: {payload.author_text}",
+        f"Thể loại: {', '.join(name for name in payload.category_names if name)}",
+        f"Nội dung: {payload.description}",
+    ]
+    raw_text = " ".join(" ".join(part.split()) for part in parts if part.split())
+    vector = runtime["model"].encode(
+        tokenize(raw_text), normalize_embeddings=True, convert_to_numpy=True
+    ).tolist()
+    point_payload: dict[str, Any] = {
+        "book_id": payload.book_id,
+        "status": payload.status,
+        "category_ids": payload.category_ids,
+        "author_ids": payload.author_ids,
     }
+    if payload.publisher_id:
+        point_payload["publisher_id"] = payload.publisher_id
+    if payload.publish_year is not None:
+        point_payload["publish_year"] = int(payload.publish_year)
+    try:
+        runtime["qdrant"].upsert(
+            collection_name=COLLECTION_NAME,
+            points=[
+                models.PointStruct(
+                    id=stable_book_point_id(payload.book_id),
+                    vector=vector,
+                    payload=point_payload,
+                )
+            ],
+            wait=False,
+        )
+    except Exception as error:
+        raise HTTPException(status_code=503, detail="Không thể đồng bộ vector sách vào Qdrant.") from error
+    return {"status": "ok", "book_id": payload.book_id}
+
+
+@app.delete("/books/{book_id}")
+def delete_book_vector(
+    book_id: str,
+    x_service_key: str | None = Header(default=None),
+) -> dict[str, Any]:
+    verify_service_key(x_service_key)
+    try:
+        runtime["qdrant"].delete(
+            collection_name=COLLECTION_NAME,
+            points_selector=models.PointIdsList(points=[stable_book_point_id(book_id)]),
+            wait=False,
+        )
+    except Exception as error:
+        raise HTTPException(status_code=503, detail="Không thể xóa vector sách khỏi Qdrant.") from error
+    return {"status": "ok", "book_id": book_id}
+
+
+def build_weighted_profile_vector(items: list[WeightedTextItem]) -> list[float] | None:
+    valid_items = [item for item in items if item.text.strip() and item.weight > 0]
+    if not valid_items:
+        return None
+    texts = [tokenize(item.text.strip()) for item in valid_items]
+    vectors = runtime["model"].encode(
+        texts,
+        normalize_embeddings=True,
+        convert_to_numpy=True,
+    )
+    if len(vectors) == 0:
+        return None
+    weighted_sum = sum(vectors[i] * float(valid_items[i].weight) for i in range(len(valid_items)))
+    norm = float((weighted_sum**2).sum() ** 0.5)
+    if not norm:
+        return None
+    return (weighted_sum / norm).tolist()
+
+
+def query_book_candidates(
+    query_vector: list[float],
+    conditions: list[models.FieldCondition],
+    limit: int,
+) -> dict[str, float]:
+    result = runtime["qdrant"].query_points(
+        collection_name=COLLECTION_NAME,
+        query=query_vector,
+        query_filter=models.Filter(must=conditions),
+        limit=limit,
+        score_threshold=SCORE_THRESHOLD,
+        with_payload=["book_id"],
+        with_vectors=False,
+    )
+    scores: dict[str, float] = {}
+    for point in result.points:
+        if point.payload and point.payload.get("book_id"):
+            scores[str(point.payload["book_id"])] = float(point.score)
+    return scores
 
 
 @app.post("/recommend")
 def recommend_books(payload: RecommendationRequest, x_service_key: str | None = Header(default=None)) -> dict[str, Any]:
     verify_service_key(x_service_key)
-    profile_vectors = runtime["model"].encode(
-        [tokenize(text.strip()) for text in payload.profile_texts if text.strip()],
-        normalize_embeddings=True,
-        convert_to_numpy=True,
-    )
-    if len(profile_vectors) == 0:
+    long_term_items = list(payload.long_term_items)
+    if not long_term_items and payload.profile_texts:
+        long_term_items = [
+            WeightedTextItem(text=text.strip(), weight=1.0)
+            for text in payload.profile_texts
+            if text.strip()
+        ]
+
+    long_term_vector = build_weighted_profile_vector(long_term_items)
+    search_vector = build_weighted_profile_vector(payload.search_items)
+    if long_term_vector is None and search_vector is None:
         return {"results": []}
-    profile_vector = profile_vectors.mean(axis=0)
-    norm = float((profile_vector**2).sum() ** 0.5)
-    if norm:
-        profile_vector = profile_vector / norm
+
     conditions: list[models.FieldCondition] = [
         models.FieldCondition(key="status", match=models.MatchValue(value="active"))
     ]
@@ -158,25 +315,51 @@ def recommend_books(payload: RecommendationRequest, x_service_key: str | None = 
         conditions.append(models.FieldCondition(
             key="book_id", match=models.MatchExcept(**{"except": payload.exclude_book_ids})
         ))
+
+    candidate_limit = min(60, max(payload.limit * 2, 24))
     try:
-        result = runtime["qdrant"].query_points(
-            collection_name=COLLECTION_NAME,
-            query=profile_vector.tolist(),
-            query_filter=models.Filter(must=conditions),
-            limit=payload.limit,
-            score_threshold=SCORE_THRESHOLD,
-            with_payload=["book_id"],
-            with_vectors=False,
+        long_term_scores = (
+            query_book_candidates(long_term_vector, conditions, candidate_limit)
+            if long_term_vector is not None
+            else {}
+        )
+        search_scores = (
+            query_book_candidates(search_vector, conditions, candidate_limit)
+            if search_vector is not None
+            else {}
         )
     except Exception as error:
         raise HTTPException(status_code=503, detail="Qdrant chưa sẵn sàng cho gợi ý sách.") from error
-    return {
-        "results": [
-            {"book_id": str(point.payload["book_id"]), "score": float(point.score)}
-            for point in result.points
-            if point.payload and point.payload.get("book_id")
-        ]
-    }
+
+    all_book_ids = set(long_term_scores.keys()) | set(search_scores.keys())
+    if not all_book_ids:
+        return {"results": []}
+
+    has_long_term = long_term_vector is not None and bool(long_term_scores)
+    has_search = search_vector is not None and bool(search_scores)
+    if has_long_term and has_search:
+        weight_total = payload.long_term_weight + payload.search_weight
+        w_lt = (payload.long_term_weight / weight_total) if weight_total > 0 else 0.7
+        w_search = (payload.search_weight / weight_total) if weight_total > 0 else 0.3
+    elif has_long_term:
+        w_lt, w_search = 1.0, 0.0
+    else:
+        w_lt, w_search = 0.0, 1.0
+
+    fused = []
+    for book_id in all_book_ids:
+        lt_score = long_term_scores.get(book_id, 0.0)
+        s_score = search_scores.get(book_id, 0.0)
+        final_score = (w_lt * lt_score) + (w_search * s_score)
+        fused.append({
+            "book_id": book_id,
+            "score": float(final_score),
+            "long_term_score": float(lt_score),
+            "search_score": float(s_score),
+        })
+
+    fused.sort(key=lambda item: item["score"], reverse=True)
+    return {"results": fused[: payload.limit]}
 
 
 @app.post("/knowledge/search")

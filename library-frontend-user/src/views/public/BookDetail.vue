@@ -37,6 +37,7 @@ const isHeldForCurrentReader = ref(false);
 const loadingBookThreads = ref(false);
 const loading = ref(true);
 const error = ref(null);
+const isAddingToCart = ref(false);
 
 // Trạng thái hiển thị giao diện
 const activeTab = ref('reviews'); // 'reviews' | 'discussion'
@@ -64,6 +65,16 @@ const displayDescription = computed(() => {
     return desc;
   }
   return desc.slice(0, 320) + '...';
+});
+
+const borrowingLimitText = computed(() => {
+  if (!loanPolicy.value) return '';
+  const perLoan = Number(loanPolicy.value.maxBooksPerLoan);
+  const activeLimit = Number(loanPolicy.value.maxActiveBooksPerReader ?? perLoan);
+  if (perLoan === activeLimit) {
+    return `Mượn tối đa ${perLoan} cuốn (tính cả sách đang chờ duyệt và đang mượn).`;
+  }
+  return `Mỗi phiếu tối đa ${perLoan} cuốn; tổng sách đang chờ/đang mượn tối đa ${activeLimit} cuốn.`;
 });
 
 // Lấy thông tin sách theo slug hoặc id
@@ -191,6 +202,7 @@ async function handleReviewSubmitted() {
 async function handleAddToCart(targetBook) {
   const item = targetBook || book.value;
   if (!item || !item._id) return;
+  if (isAddingToCart.value) return;
 
   if (!authStore.isAuthenticated) {
     toast.info('Vui lòng đăng nhập để mượn sách.');
@@ -211,13 +223,18 @@ async function handleAddToCart(targetBook) {
     return;
   }
 
-  const result = await cartStore.addToCart(item._id);
-  if (result.success) {
-    toast.success(`Đã thêm "${item.title}" vào giỏ mượn!`);
-  } else if (result.requiresAuth) {
-    router.push({ name: 'login', query: { redirect: route.fullPath } });
-  } else {
-    toast.error(result.message || 'Không thể thêm vào giỏ mượn');
+  isAddingToCart.value = true;
+  try {
+    const result = await cartStore.addToCart(item._id);
+    if (result.success) {
+      toast.success(`Đã thêm "${item.title}" vào giỏ mượn!`);
+    } else if (result.requiresAuth) {
+      router.push({ name: 'login', query: { redirect: route.fullPath } });
+    } else {
+      toast.error(result.message || 'Không thể thêm vào giỏ mượn');
+    }
+  } finally {
+    isAddingToCart.value = false;
   }
 }
 
@@ -599,13 +616,15 @@ onMounted(() => {
                   v-if="canBorrowCurrentBook"
                   type="button"
                   class="btn btn-primary w-100 py-2.5 fw-semibold d-flex align-items-center justify-content-center gap-2 mb-2"
+                  :disabled="isAddingToCart"
+                  :aria-busy="isAddingToCart"
                   @click="handleBorrowAction"
                 >
                   <i
                     class="bi bi-bag-plus fs-5"
                     aria-hidden="true"
                   />
-                  <span>{{ isHeldForCurrentReader ? 'Thêm sách đang giữ vào giỏ' : 'Thêm vào giỏ mượn' }}</span>
+                  <span>{{ isAddingToCart ? 'Đang thêm...' : (isHeldForCurrentReader ? 'Thêm sách đang giữ vào giỏ' : 'Thêm vào giỏ mượn') }}</span>
                 </button>
 
                 <!-- Trường hợp HẾT SÁCH: Nút Đặt trước -->
@@ -638,7 +657,7 @@ onMounted(() => {
                     class="bi bi-collection text-primary mt-0.5"
                     aria-hidden="true"
                   />
-                  <span>Tối đa <strong>{{ loanPolicy.maxBooksPerLoan }} cuốn</strong> trong một lần mượn.</span>
+                  <span>{{ borrowingLimitText }}</span>
                 </div>
                 <div class="d-flex align-items-start gap-2 mb-1.5">
                   <i

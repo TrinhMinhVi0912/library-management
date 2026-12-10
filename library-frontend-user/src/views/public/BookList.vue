@@ -5,6 +5,7 @@ import { useToast } from 'vue-toastification';
 import { useAuthStore } from '@/stores/auth.store';
 import { useCartStore } from '@/stores/cart.store';
 import bookService from '@/services/book.service';
+import searchHistoryService from '@/services/search-history.service';
 import catalogService from '@/services/catalog.service';
 import BookFilterPanel from '@/components/book/BookFilterPanel.vue';
 import BookCard from '@/components/book/BookCard.vue';
@@ -38,6 +39,14 @@ const searchInput = ref('');
 const searchDraft = ref('');
 const searchMode = ref('lexical');
 const searchModeDraft = ref('lexical');
+const searchHistory = ref([]);
+const historyOpen = ref(false);
+const isReader = computed(() => authStore.isAuthenticated && authStore.role === 'reader');
+const filteredSearchHistory = computed(() => {
+  const keyword = searchDraft.value.trim().toLocaleLowerCase('vi-VN');
+  if (!keyword) return searchHistory.value;
+  return searchHistory.value.filter((item) => item.query.toLocaleLowerCase('vi-VN').includes(keyword));
+});
 let pendingRouteQuery = null;
 
 const sort = ref('relevance');
@@ -247,6 +256,9 @@ async function fetchBooks() {
     books.value = res.books || [];
     total.value = res.meta?.total || books.value.length;
     totalPages.value = res.meta?.totalPages || 1;
+    if (searchInput.value.trim()) {
+      loadSearchHistory();
+    }
   } catch (err) {
     error.value = err.response?.data?.message || err.message || 'Không thể tải danh sách sách';
   } finally {
@@ -254,14 +266,53 @@ async function fetchBooks() {
   }
 }
 
+async function loadSearchHistory() {
+  searchHistory.value = await searchHistoryService.load(isReader.value);
+}
+
+async function openHistory() {
+  await loadSearchHistory();
+  historyOpen.value = filteredSearchHistory.value.length > 0;
+}
+
+function closeHistory(event) {
+  if (!event.currentTarget.contains(event.relatedTarget)) {
+    historyOpen.value = false;
+  }
+}
+
+function chooseHistoryItem(item) {
+  if (!item?.query) return;
+  searchDraft.value = item.query;
+  historyOpen.value = false;
+  submitSearch();
+}
+
+async function removeHistoryItem(item) {
+  searchHistory.value = searchHistory.value.filter((entry) => entry.query !== item.query);
+  if (filteredSearchHistory.value.length === 0) historyOpen.value = false;
+  await searchHistoryService.remove(item, isReader.value);
+}
+
+async function clearAllHistory() {
+  searchHistory.value = [];
+  historyOpen.value = false;
+  await searchHistoryService.clearAll(isReader.value);
+}
+
 // Chỉ cập nhật nội dung ô; tìm kiếm chạy sau Enter hoặc nút kính lúp.
 function handleSearchInput(event) {
   searchDraft.value = event.target.value;
+  historyOpen.value = filteredSearchHistory.value.length > 0;
 }
 
 function submitSearch() {
   searchInput.value = searchDraft.value.trim();
   searchMode.value = searchModeDraft.value;
+  historyOpen.value = false;
+  if (searchInput.value) {
+    searchHistory.value = searchHistoryService.addLocal(searchInput.value);
+  }
   page.value = 1;
   pushQueryToRoute();
   fetchBooks();
@@ -440,7 +491,10 @@ onMounted(async () => {
           <div class="col-12 col-md-7">
             <div class="d-flex flex-wrap align-items-center justify-content-md-end gap-2">
               <!-- Ô tìm kiếm trang danh mục -->
-              <div class="search-input-wrap">
+              <div
+                class="search-input-wrap"
+                @focusout="closeHistory"
+              >
                 <div class="input-group">
                   <button
                     class="input-group-text catalog-search-icon border-end-0"
@@ -460,8 +514,12 @@ onMounted(async () => {
                     placeholder="Tìm theo tên sách, tác giả..."
                     :value="searchDraft"
                     aria-label="Tìm kiếm sách trong danh mục"
+                    autocomplete="off"
                     @input="handleSearchInput"
+                    @focus="openHistory"
+                    @click="openHistory"
                     @keydown.enter.prevent="submitSearch"
+                    @keydown.escape="historyOpen = false"
                   >
                   <button
                     v-if="searchDraft"
@@ -475,6 +533,52 @@ onMounted(async () => {
                       aria-hidden="true"
                     />
                   </button>
+                </div>
+                <div
+                  v-if="historyOpen && filteredSearchHistory.length"
+                  class="catalog-search-history list-group"
+                  role="listbox"
+                  aria-label="Lịch sử tìm kiếm gần đây"
+                >
+                  <div class="list-group-item catalog-history-header">
+                    <span><i
+                      class="bi bi-clock-history me-1"
+                      aria-hidden="true"
+                    />Tìm kiếm gần đây</span>
+                    <button
+                      type="button"
+                      class="catalog-history-clear"
+                      @mousedown.prevent="clearAllHistory"
+                    >
+                      Xóa tất cả
+                    </button>
+                  </div>
+                  <div
+                    v-for="item in filteredSearchHistory"
+                    :key="item._id || item.query"
+                    class="list-group-item list-group-item-action catalog-history-row"
+                    role="option"
+                    @mousedown.prevent="chooseHistoryItem(item)"
+                  >
+                    <span class="catalog-history-text">
+                      <i
+                        class="bi bi-clock-history"
+                        aria-hidden="true"
+                      />
+                      <span>{{ item.query }}</span>
+                    </span>
+                    <button
+                      type="button"
+                      class="catalog-history-remove"
+                      :aria-label="`Xóa từ khóa ${item.query}`"
+                      @mousedown.prevent.stop="removeHistoryItem(item)"
+                    >
+                      <i
+                        class="bi bi-x-lg"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -871,9 +975,108 @@ onMounted(async () => {
 .book-list-page :deep(.alert-danger) { border-color: rgb(248 113 113 / 25%); background: #351d2a; color: #ffd1d1; }
 
 .search-input-wrap {
+  position: relative;
   flex: 1 1 26rem;
   min-width: min(100%, 18rem);
   max-width: 32rem;
+}
+
+.catalog-search-history {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  left: 0;
+  max-height: 18rem;
+  overflow-y: auto;
+  border: 1px solid rgb(105 164 190 / 28%);
+  border-radius: 0.75rem;
+  background: #071c30;
+  box-shadow: 0 0.75rem 2rem rgb(0 8 20 / 42%);
+}
+
+.catalog-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.85rem;
+  border-color: rgb(119 177 202 / 14%);
+  background: #0a2338;
+  color: #8ec5d6;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.catalog-history-clear {
+  border: 0;
+  background: transparent;
+  color: #ff9b9b;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.1rem 0.25rem;
+}
+
+.catalog-history-clear:hover {
+  text-decoration: underline;
+}
+
+.catalog-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.85rem;
+  border-color: rgb(119 177 202 / 14%);
+  background: #071c30;
+  color: #e3f2f8;
+  cursor: pointer;
+}
+
+.catalog-history-row:hover {
+  background: #0d364f;
+  color: #ffffff;
+}
+
+.catalog-history-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.9rem;
+}
+
+.catalog-history-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.catalog-history-text i {
+  color: #61dce8;
+  flex-shrink: 0;
+  font-size: 0.85rem;
+}
+
+.catalog-history-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #8da9bb;
+  cursor: pointer;
+}
+
+.catalog-history-remove:hover {
+  background: rgb(255 255 255 / 12%);
+  color: #ffffff;
 }
 
 .book-list-header .catalog-search-icon {

@@ -19,6 +19,8 @@ const cloudinaryUtil = require('../utils/cloudinary.util');
 const auditService = require('./audit.service');
 const reservationService = require('./reservation.service');
 const recommendationCacheService = require('./recommendation-cache.service');
+const searchHistoryService = require('./search-history.service');
+const bookVectorSyncService = require('./book-vector-sync.service');
 
 /**
  * Sinh chuỗi slug tiếng Việt chuẩn SEO từ tiêu đề sách
@@ -146,10 +148,13 @@ async function createBook(data, context = {}) {
     ip: context.ip || null,
   });
 
-  return Book.findById(book._id)
+  const createdBook = await Book.findById(book._id)
     .populate('authors', 'name photo')
     .populate('categories', 'name slug')
     .populate('publisher', 'code name');
+
+  bookVectorSyncService.syncBookVector(createdBook).catch(() => {});
+  return createdBook;
 }
 
 /**
@@ -434,10 +439,13 @@ async function updateBook(id, data, context = {}) {
     });
   }
 
-  return Book.findById(book._id)
+  const updatedBook = await Book.findById(book._id)
     .populate('authors', 'name photo bio')
     .populate('categories', 'name slug')
     .populate('publisher', 'code name');
+
+  bookVectorSyncService.syncBookVector(updatedBook).catch(() => {});
+  return updatedBook;
 }
 
 /**
@@ -469,6 +477,16 @@ async function updateBookStatus(id, status, context = {}) {
     },
     ip: context.ip || null,
   });
+
+  if (status === 'active') {
+    const populatedForSync = await Book.findById(book._id)
+      .populate('authors', 'name')
+      .populate('categories', 'name')
+      .lean();
+    bookVectorSyncService.syncBookVector(populatedForSync).catch(() => {});
+  } else {
+    bookVectorSyncService.deleteBookVector(book._id).catch(() => {});
+  }
 
   return book;
 }
@@ -521,6 +539,8 @@ async function deleteBook(id, context = {}) {
     },
     ip: context.ip || null,
   });
+
+  bookVectorSyncService.deleteBookVector(id).catch(() => {});
 
   return {
     id,
@@ -652,11 +672,63 @@ async function searchPublicBooksByContent(query, limit = 5) {
  * @param {object} query
  * @param {{page:number,limit:number,skip:number}} pagination
  */
+function normalizeVietnamese(value) {
+  return String(value || '')
+    .toLocaleLowerCase('vi')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd');
+}
+
+const VIETNAMESE_CHAR_CLASSES = {
+  a: '[aàáảãạăằắẳẵặâầấẩẫậ]',
+  d: '[dđ]',
+  e: '[eèéẻẽẹêềếểễệ]',
+  i: '[iìíỉĩị]',
+  o: '[oòóỏõọôồốổỗộơờớởỡợ]',
+  u: '[uùúủũụưừứửữự]',
+  y: '[yỳýỷỹỵ]',
+};
+
+/** Tạo Regex khớp không phân biệt dấu tiếng Việt (hỗ trợ cả gõ không dấu như "dac nhan tam", "nguyen nhat anh"). */
+function buildAccentInsensitiveRegex(term) {
+  const normalized = normalizeVietnamese(term);
+  const pattern = [...normalized].map((char) => (
+    VIETNAMESE_CHAR_CLASSES[char] || char.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  )).join('');
+  return new RegExp(pattern, 'i');
+}
+
+const SEARCH_FILLER_PREFIX_REGEX = /^(?:(?:cho\s+(?:tôi|mình)\s+)?(?:tìm(?:\s+kiếm)?|gợi\s+ý|đề\s+xuất|giới\s+thiệu|xem)\s+)?(?:(?:những|các|một\s+số|vài|một)\s+)?(?:(?:quyển|cuốn|đầu|tác\s+phẩm|truyện|tiểu\s+thuyết)\s+)?(?:sách\s+)?(?:(?:nói\s+về|viết\s+về|kể\s+về|liên\s+quan\s+đến|về\s+chủ\s+đề|về\s+đề\s+tài|về|có\s+nội\s+dung|lấy)\s+)?/i;
+
+function cleanSemanticQuery(rawQuery) {
+  const compact = String(rawQuery || '').trim().replace(/\s+/g, ' ');
+  const cleaned = compact.replace(SEARCH_FILLER_PREFIX_REGEX, '').replace(/^[\s,;:-?!]+|[\s,;:-?!]+$/g, '').trim();
+  return cleaned.length >= 2 ? cleaned : compact;
+}
+
 async function getRankedPublicBooks(query, { page, limit, skip }) {
   const serviceUrl = config.semanticSearch.serviceUrl.replace(/\/$/, '');
+  const fallbackToLexical = async (reason) => {
+    console.warn(`[Semantic Search] Chuyển sang tìm kiếm từ khóa dự phòng (${reason})`);
+    const lexicalResult = await getPublicBooks({ ...query, mode: 'lexical' });
+    return {
+      ...lexicalResult,
+      meta: {
+        ...lexicalResult.meta,
+        searchMode: 'lexical',
+        requestedMode: query.mode,
+        fallback: true,
+      },
+    };
+  };
+
   if (!serviceUrl) {
-    throw new ApiError(503, 'Tìm kiếm ngữ nghĩa chưa được cấu hình trên máy chủ.');
+    return fallbackToLexical('chưa cấu hình EMBEDDING_SERVICE_URL');
   }
+
+  const rawKeyword = query.q.trim();
+  const cleanedQuery = cleanSemanticQuery(rawKeyword);
 
   let response;
   try {
@@ -669,92 +741,174 @@ async function getRankedPublicBooks(query, { page, limit, skip }) {
           : {}),
       },
       body: JSON.stringify({
-        query: query.q.trim(),
+        query: cleanedQuery,
         category_id: query.category || null,
         author_id: query.author || null,
         publisher_id: query.publisher || null,
         year: query.year ? Number(query.year) : null,
         limit: 100,
+        score_threshold: config.semanticSearch.scoreThreshold,
+        relative_drop: 0.14,
       }),
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(15000),
     });
   } catch (error) {
-    console.error('[Semantic Search] Không kết nối được dịch vụ embedding:', error.message);
-    throw new ApiError(503, 'Dịch vụ tìm kiếm ngữ nghĩa hiện chưa sẵn sàng. Vui lòng thử lại sau.');
+    return fallbackToLexical(`không kết nối được dịch vụ embedding: ${error.message}`);
   }
   if (!response.ok) {
-    console.error(`[Semantic Search] Dịch vụ embedding trả về HTTP ${response.status}`);
-    throw new ApiError(503, 'Không thể thực hiện tìm kiếm ngữ nghĩa lúc này.');
+    return fallbackToLexical(`dịch vụ embedding trả HTTP ${response.status}`);
   }
 
   const result = await response.json();
   const vectorResults = Array.isArray(result.results) ? result.results : [];
   const vectorIds = vectorResults.map((item) => item.book_id).filter((id) => mongoose.isValidObjectId(id));
-  const keyword = query.q.trim();
-  const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const exactOrPhrase = new RegExp(escaped, 'i');
-  const queryTerms = keyword
-    .toLocaleLowerCase('vi')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+  const keyword = cleanedQuery;
+  const normalizedKeyword = normalizeVietnamese(keyword);
+  const accentPhraseRegex = buildAccentInsensitiveRegex(keyword);
+
+  const queryTerms = normalizedKeyword
     .split(/[^a-z0-9]+/)
-    .filter((term) => term.length >= 2 && !['nhung', 'cuon', 'quyen', 'sach', 'cua', 'toi', 'tim', 'muon', 'doc', 've', 'cho'].includes(term));
-  const termRegexes = queryTerms.map((term) => new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'));
-  const matchedAuthors = termRegexes.length
-    ? await Author.find({ $and: termRegexes.map((regex) => ({ name: regex })) }).select('_id name').limit(30).lean()
-    : [];
-  const authorIds = matchedAuthors.map((author) => author._id);
-  const metadataConditions = [
-    { code: exactOrPhrase },
-    { isbn: exactOrPhrase },
-    { title: exactOrPhrase },
-    { authorText: exactOrPhrase },
-  ];
-  if (termRegexes.length) {
-    metadataConditions.push({ $and: termRegexes.map((regex) => ({ authorText: regex })) });
+    .filter((term) => term.length >= 2 && !['nhung', 'cuon', 'quyen', 'sach', 'cua', 'toi', 'minh', 'tim', 'muon', 'doc', 've', 'cho', 'hay', 'nao', 'lay', 'nam', 'voi', 'cac'].includes(term));
+  const termRegexes = queryTerms.map(buildAccentInsensitiveRegex);
+
+  // Bộ lọc danh mục chung áp dụng nhất quán cho cả nhánh vector và nhánh metadata
+  const baseCatalogFilter = { status: 'active' };
+  if (query.category) baseCatalogFilter.categories = query.category;
+  if (query.author) baseCatalogFilter.authors = query.author;
+  if (query.publisher) baseCatalogFilter.publisher = query.publisher;
+  if (query.year) baseCatalogFilter.publishYear = Number(query.year);
+  if (query.available === true || query.available === 'true' || query.available === '1' || query.available === 1) {
+    baseCatalogFilter.availableCopies = { $gt: 0 };
   }
-  if (authorIds.length) metadataConditions.push({ authors: { $in: authorIds } });
-  const identifierCandidates = await Book.find({
-    status: 'active',
-    $or: metadataConditions,
-  }).select('_id').limit(100).lean();
-  const candidateIds = [...new Set([...vectorIds, ...identifierCandidates.map((book) => String(book._id))])];
+  if (query.minRating) baseCatalogFilter.ratingAvg = { $gte: Number(query.minRating) };
+
+  let identifierCandidates = [];
+  let textCandidates = [];
+  let authorIds = [];
+  let categoryIds = [];
+
+  // Chỉ kết hợp ứng viên metadata + MongoDB $text (khớp description) khi ở chế độ hybrid
+  if (query.mode === 'hybrid') {
+    const [matchedAuthors, matchedCategories] = await Promise.all([
+      termRegexes.length
+        ? Author.find({ $and: termRegexes.map((regex) => ({ name: regex })) }).select('_id name').limit(30).lean()
+        : [],
+      termRegexes.length
+        ? Category.find({ $or: [accentPhraseRegex, ...termRegexes].map((regex) => ({ name: regex })) }).select('_id name').limit(20).lean()
+        : [],
+    ]);
+    authorIds = matchedAuthors.map((author) => author._id);
+    categoryIds = matchedCategories.map((category) => category._id);
+
+    const metadataConditions = [
+      { code: accentPhraseRegex },
+      { isbn: accentPhraseRegex },
+      { title: accentPhraseRegex },
+      { authorText: accentPhraseRegex },
+    ];
+    if (termRegexes.length) {
+      metadataConditions.push({ $and: termRegexes.map((regex) => ({ title: regex })) });
+      metadataConditions.push({ $and: termRegexes.map((regex) => ({ authorText: regex })) });
+    }
+    if (authorIds.length) metadataConditions.push({ authors: { $in: authorIds } });
+    if (categoryIds.length) metadataConditions.push({ categories: { $in: categoryIds } });
+
+    const [metaDocs, textDocs] = await Promise.all([
+      Book.find({
+        ...baseCatalogFilter,
+        $or: metadataConditions,
+      }).select('_id').limit(100).lean(),
+      Book.find(
+        { ...baseCatalogFilter, $text: { $search: cleanedQuery } },
+        { textScore: { $meta: 'textScore' } }
+      ).sort({ textScore: { $meta: 'textScore' } }).limit(30).lean().catch(() => []),
+    ]);
+    identifierCandidates = metaDocs;
+    textCandidates = Array.isArray(textDocs) ? textDocs : [];
+  }
+
+  const textScoreById = new Map(
+    textCandidates.map((doc) => [String(doc._id), Number(doc.textScore) || 0])
+  );
+  const maxTextScore = Math.max(...textScoreById.values(), 0);
+
+  const candidateIds = query.mode === 'hybrid'
+    ? [...new Set([
+      ...vectorIds,
+      ...identifierCandidates.map((book) => String(book._id)),
+      ...textCandidates.map((book) => String(book._id)),
+    ])]
+    : [...new Set(vectorIds)];
+
   if (candidateIds.length === 0) {
     return { books: [], meta: { ...buildPaginationMeta(0, page, limit), searchMode: query.mode } };
   }
 
-  const filter = { _id: { $in: candidateIds }, status: 'active' };
-  if (query.available === true || query.available === 'true' || query.available === '1' || query.available === 1) {
-    filter.availableCopies = { $gt: 0 };
-  }
-  if (query.minRating) filter.ratingAvg = { $gte: Number(query.minRating) };
-
-  const booksById = await Book.find(filter)
+  const booksById = await Book.find({ ...baseCatalogFilter, _id: { $in: candidateIds } })
     .populate('authors', 'name')
     .populate('publisher', 'name')
     .populate('categories', 'name slug')
     .lean();
+
   const semanticById = new Map(vectorResults.map((item) => [String(item.book_id), Number(item.score) || 0]));
   const rankedBooks = booksById.map((book) => {
-    const titleMatch = exactOrPhrase.test(book.title || '');
-    const normalizedAuthorText = (book.authorText || book.authors?.map((author) => author.name).join(' ') || '')
-      .toLocaleLowerCase('vi')
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '');
-    const matchedTermCount = queryTerms.filter((term) => normalizedAuthorText.includes(term)).length;
-    const authorMatch = exactOrPhrase.test(book.authorText || '')
-      || (queryTerms.length > 0 && matchedTermCount === queryTerms.length)
+    const normalizedTitle = normalizeVietnamese(book.title || '');
+    const normalizedAuthorText = normalizeVietnamese(
+      book.authorText || book.authors?.map((author) => author.name).join(' ') || ''
+    );
+    const normalizedCategories = normalizeVietnamese(
+      book.categories?.map((category) => category.name).join(' ') || ''
+    );
+    const normalizedDesc = normalizeVietnamese(book.description || '');
+
+    const titlePhraseMatch = normalizedTitle.includes(normalizedKeyword);
+    const titleMatchedTerms = queryTerms.filter((term) => normalizedTitle.includes(term)).length;
+    const titleAllTermsMatch = queryTerms.length > 0 && titleMatchedTerms === queryTerms.length;
+
+    const authorMatchedTerms = queryTerms.filter((term) => normalizedAuthorText.includes(term)).length;
+    const authorMatch = normalizedAuthorText.includes(normalizedKeyword)
+      || (queryTerms.length > 0 && authorMatchedTerms === queryTerms.length)
       || book.authors?.some((author) => authorIds.some((id) => String(id) === String(author._id)));
+
+    const categoryMatch = book.categories?.some((category) => categoryIds.some((id) => String(id) === String(category._id)))
+      || (queryTerms.length > 0 && queryTerms.some((term) => normalizedCategories.includes(term)));
+
+    const descMatchedTerms = queryTerms.filter((term) => normalizedDesc.includes(term)).length;
+    const termRatio = queryTerms.length > 0
+      ? Math.min(1, (titleMatchedTerms * 1.2 + descMatchedTerms * 0.6) / queryTerms.length)
+      : 0;
+
     const isbnMatch = Boolean(book.isbn && book.isbn.replace(/[-\s]/g, '').includes(keyword.replace(/[-\s]/g, '')));
     const codeMatch = Boolean(book.code && book.code.toLowerCase() === keyword.toLowerCase());
     const semanticScore = semanticById.get(String(book._id)) || 0;
-    const metadataScore = codeMatch ? 1 : isbnMatch ? 0.98 : titleMatch ? 0.9 : authorMatch ? 0.94 : 0;
+
+    const rawTextScore = textScoreById.get(String(book._id)) || 0;
+    const normalizedTextScore = maxTextScore > 0 ? Math.min(1, rawTextScore / maxTextScore) : 0;
+
+    let metadataScore = 0;
+    if (codeMatch) metadataScore = 1;
+    else if (isbnMatch) metadataScore = 0.98;
+    else if (titlePhraseMatch) metadataScore = 0.93;
+    else if (authorMatch) metadataScore = 0.92;
+    else if (titleAllTermsMatch) metadataScore = 0.86;
+    else if (categoryMatch) metadataScore = 0.72;
+    else if (termRatio >= 0.5) metadataScore = Number((0.45 + termRatio * 0.25).toFixed(4));
+
+    const lexicalSignal = Math.max(
+      metadataScore,
+      normalizedTextScore > 0 && (descMatchedTerms >= 1 || titleMatchedTerms >= 1)
+        ? Number((0.42 + normalizedTextScore * 0.36).toFixed(4))
+        : 0
+    );
+
+    const searchScore = query.mode === 'hybrid'
+      ? Number(((semanticScore * 0.55) + (lexicalSignal * 0.45) + (semanticScore > 0 && lexicalSignal > 0 ? 0.12 : 0)).toFixed(4))
+      : semanticScore;
+
     return {
       ...book,
       semanticScore,
-      searchScore: query.mode === 'hybrid'
-        ? Math.max(metadataScore, semanticScore * 0.78 + metadataScore * 0.22)
-        : semanticScore,
+      searchScore,
     };
   }).sort((a, b) => b.searchScore - a.searchScore || b.borrowCount - a.borrowCount);
 
@@ -878,7 +1032,41 @@ function storePersonalRecommendationSnapshot(userId, result, limit) {
   return { ...result, books: result.books.slice(0, limit) };
 }
 
-/** Tạo gợi ý từ kệ, lịch sử mượn và review tốt; cache cho tới lần đăng nhập tiếp theo. */
+function computeRecencyDecay(dateValue, halfLifeDays = 90, minFactor = 0.45) {
+  if (!dateValue) return 0.75;
+  const timestamp = new Date(dateValue).getTime();
+  if (!Number.isFinite(timestamp)) return 0.75;
+  const ageDays = Math.max(0, (Date.now() - timestamp) / (1000 * 60 * 60 * 24));
+  const decay = Math.exp((-Math.LN2 * ageDays) / halfLifeDays);
+  return Math.max(minFactor, Math.min(1, decay));
+}
+
+/** Đa dạng hóa kết quả: giới hạn tối đa maxPerAuthor cuốn cùng tác giả chính ở danh sách ưu tiên. */
+function applyAuthorDiversity(books, maxPerAuthor = 2) {
+  const authorCounts = new Map();
+  const primary = [];
+  const overflow = [];
+
+  for (const book of books) {
+    const firstAuthor = book.authors?.[0]?._id
+      ? String(book.authors[0]._id)
+      : (book.authorText || '').trim().toLowerCase();
+    if (!firstAuthor) {
+      primary.push(book);
+      continue;
+    }
+    const count = authorCounts.get(firstAuthor) || 0;
+    if (count < maxPerAuthor) {
+      authorCounts.set(firstAuthor, count + 1);
+      primary.push(book);
+    } else {
+      overflow.push(book);
+    }
+  }
+  return [...primary, ...overflow];
+}
+
+/** Tạo gợi ý 2-vector (dài hạn: kệ + mượn + review ≥4★; ngắn hạn: lịch sử tìm kiếm) kèm Score Fusion & đa dạng tác giả. */
 async function getPersonalRecommendations(userId, limit = 12, options = {}) {
   const { allowFallbackWhenDisabled = false, forcePopularFallback = false } = options;
   if (!config.semanticSearch.enabled && !allowFallbackWhenDisabled) throw new ApiError(503, 'Gợi ý sách đang tạm ẩn.');
@@ -888,25 +1076,78 @@ async function getPersonalRecommendations(userId, limit = 12, options = {}) {
     if (cached) return cached;
   }
   const calculationLimit = 30;
-  const [loans, shelves, positiveReviews] = await Promise.all([
+  const [loans, shelves, reviews, recentSearches] = await Promise.all([
     Loan.find({
       reader: userId,
       status: { $in: ['approved', 'borrowing', 'overdue', 'returned'] },
-    }).select('items.book items.status').lean(),
+    }).select('items.book items.status updatedAt createdAt').lean(),
     Shelf.find({ user: userId }).select('items.book items.addedAt').lean(),
-    Review.find({ reader: userId, rating: { $gte: 4 } }).select('book').lean(),
+    Review.find({ reader: userId }).select('book rating updatedAt createdAt').lean(),
+    searchHistoryService.getRecentReaderSearches(userId, 10),
   ]);
 
-  const borrowedIds = loans.flatMap((loan) => loan.items
-    .filter((item) => loan.status === 'approved' || ['borrowing', 'returned', 'lost'].includes(item.status))
-    .map((item) => item.book));
-  const shelfIds = shelves.flatMap((shelf) => shelf.items.map((item) => item.book));
-  const reviewedIds = positiveReviews.map((review) => review.book);
-  const excludedIds = [...new Set([...borrowedIds, ...shelfIds, ...reviewedIds].map(String))];
-  const excludedSet = new Set(excludedIds);
-  const profileIds = [...new Set([...shelfIds, ...borrowedIds, ...reviewedIds].map(String))].slice(0, 100);
+  const signalWeights = new Map();
+  const addSignalWeight = (bookId, baseWeight, dateValue) => {
+    const id = String(bookId);
+    const weighted = baseWeight * computeRecencyDecay(dateValue, 90, 0.45);
+    const existing = signalWeights.get(id) || 0;
+    // Nếu một cuốn xuất hiện ở nhiều tín hiệu (ví dụ vừa mượn vừa chấm 5★), cộng thưởng nhẹ tối đa 1.25
+    const nextWeight = existing > 0
+      ? Math.min(1.25, Math.max(existing, weighted) + (Math.min(existing, weighted) * 0.25))
+      : weighted;
+    signalWeights.set(id, Number(nextWeight.toFixed(4)));
+  };
 
-  if (forcePopularFallback || !config.semanticSearch.enabled || profileIds.length === 0) {
+  const borrowedIds = [];
+  for (const loan of loans) {
+    const loanDate = loan.updatedAt || loan.createdAt;
+    for (const item of loan.items || []) {
+      if (loan.status === 'approved' || ['borrowing', 'returned', 'lost'].includes(item.status)) {
+        borrowedIds.push(item.book);
+        addSignalWeight(item.book, 0.75, loanDate);
+      }
+    }
+  }
+
+  const shelfIds = [];
+  for (const shelf of shelves) {
+    for (const item of shelf.items || []) {
+      shelfIds.push(item.book);
+      addSignalWeight(item.book, 0.65, item.addedAt);
+    }
+  }
+
+  const allReviewedIds = [];
+  for (const review of reviews) {
+    allReviewedIds.push(review.book);
+    if (Number(review.rating) >= 5) {
+      addSignalWeight(review.book, 1.0, review.updatedAt || review.createdAt);
+    } else if (Number(review.rating) >= 4) {
+      addSignalWeight(review.book, 0.85, review.updatedAt || review.createdAt);
+    }
+  }
+
+  // Loại trừ cả sách đã mượn, đang trong kệ và sách đã đánh giá (bao gồm cả 1–2★ để không gợi ý lại sách bị chê)
+  const excludedIds = [...new Set([...borrowedIds, ...shelfIds, ...allReviewedIds].map(String))];
+  const excludedSet = new Set(excludedIds);
+
+  const rankedProfileEntries = [...signalWeights.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 100);
+  const profileIds = rankedProfileEntries.map(([id]) => id);
+
+  const searchItems = (recentSearches || [])
+    .filter((item) => item?.query && item.query.trim().length >= 2)
+    .map((item) => {
+      const freqBoost = Math.min(1.5, 1 + (0.15 * Math.log1p(Math.max(0, Number(item.searchCount || 1) - 1))));
+      const recency = computeRecencyDecay(item.lastSearchedAt, 21, 0.25);
+      return {
+        text: `Chủ đề tìm kiếm: ${item.query.trim()}`,
+        weight: Number((freqBoost * recency).toFixed(4)),
+      };
+    });
+
+  if (forcePopularFallback || !config.semanticSearch.enabled || (profileIds.length === 0 && searchItems.length === 0)) {
     const fallback = await Book.find({ status: 'active', _id: { $nin: excludedIds } })
       .sort({ borrowCount: -1, createdAt: -1 })
       .limit(calculationLimit)
@@ -914,25 +1155,31 @@ async function getPersonalRecommendations(userId, limit = 12, options = {}) {
       .populate('publisher', 'name')
       .populate('categories', 'name slug')
       .lean();
-    const reason = profileIds.length === 0 ? 'popular-and-new' : 'popular-fallback';
+    const reason = (profileIds.length === 0 && searchItems.length === 0) ? 'popular-and-new' : 'popular-fallback';
     return storePersonalRecommendationSnapshot(userId, {
-      books: fallback,
+      books: applyAuthorDiversity(fallback, 2),
       reason,
       excludedCount: excludedSet.size,
     }, safeLimit);
   }
 
-  const profileBooks = await Book.find({ _id: { $in: profileIds }, status: 'active' })
-    .populate('authors', 'name')
-    .populate('categories', 'name')
-    .lean();
-  const profileTexts = profileBooks.map((book) => [
-    `Tên sách: ${book.title || ''}`,
-    `Tác giả: ${book.authorText || book.authors?.map((author) => author.name).join(', ') || ''}`,
-    `Thể loại: ${book.categories?.map((category) => category.name).join(', ') || ''}`,
-    `Nội dung: ${book.description || ''}`,
-  ].filter(Boolean).join(' '));
-  if (profileTexts.length === 0) {
+  const profileBooks = profileIds.length
+    ? await Book.find({ _id: { $in: profileIds }, status: 'active' })
+      .populate('authors', 'name')
+      .populate('categories', 'name')
+      .lean()
+    : [];
+  const longTermItems = profileBooks.map((book) => ({
+    text: [
+      `Tên sách: ${book.title || ''}`,
+      `Tác giả: ${book.authorText || book.authors?.map((author) => author.name).join(', ') || ''}`,
+      `Thể loại: ${book.categories?.map((category) => category.name).join(', ') || ''}`,
+      `Nội dung: ${book.description || ''}`,
+    ].filter(Boolean).join(' '),
+    weight: signalWeights.get(String(book._id)) || 0.7,
+  }));
+
+  if (longTermItems.length === 0 && searchItems.length === 0) {
     return storePersonalRecommendationSnapshot(userId, { books: [], reason: 'no-profile-books', excludedCount: excludedSet.size }, safeLimit);
   }
 
@@ -946,7 +1193,14 @@ async function getPersonalRecommendations(userId, limit = 12, options = {}) {
         'content-type': 'application/json',
         ...(config.semanticSearch.apiKey ? { 'x-service-key': config.semanticSearch.apiKey } : {}),
       },
-      body: JSON.stringify({ profile_texts: profileTexts, exclude_book_ids: excludedIds, limit: calculationLimit }),
+      body: JSON.stringify({
+        long_term_items: longTermItems,
+        search_items: searchItems,
+        long_term_weight: 0.7,
+        search_weight: 0.3,
+        exclude_book_ids: excludedIds,
+        limit: calculationLimit,
+      }),
       signal: AbortSignal.timeout(30000),
     });
   } catch (error) {
@@ -976,9 +1230,14 @@ async function getPersonalRecommendations(userId, limit = 12, options = {}) {
     .populate('categories', 'name slug')
     .lean();
   books.sort((a, b) => rankById.get(String(a._id)).index - rankById.get(String(b._id)).index);
+  const diversifiedBooks = applyAuthorDiversity(
+    books.map((book) => ({ ...book, recommendationScore: rankById.get(String(book._id))?.score || 0 })),
+    2
+  );
+  const reason = longTermItems.length === 0 ? 'personalized-from-search' : 'personalized';
   return storePersonalRecommendationSnapshot(userId, {
-    books: books.map((book) => ({ ...book, recommendationScore: rankById.get(String(book._id))?.score || 0 })),
-    reason: 'personalized',
+    books: diversifiedBooks,
+    reason,
     excludedCount: excludedSet.size,
   }, safeLimit);
 }

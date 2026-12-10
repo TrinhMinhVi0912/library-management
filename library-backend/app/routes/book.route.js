@@ -1,5 +1,5 @@
 const express = require('express');
-const { validate, auth, requireRole } = require('../middlewares');
+const { validate, auth, optionalAuth, requireRole } = require('../middlewares');
 const {
   queryPublicBookSchema,
   suggestQuerySchema,
@@ -16,7 +16,7 @@ const router = express.Router();
  * @desc    Danh sách sách công khai (tìm kiếm từ khóa/ngữ nghĩa, lọc thể loại, tác giả, NXB, năm, còn hàng, sắp xếp)
  * @access  Public
  */
-router.get('/', validate(queryPublicBookSchema, 'query'), bookController.getPublicBooks);
+router.get('/', optionalAuth, validate(queryPublicBookSchema, 'query'), bookController.getPublicBooks);
 
 /**
  * @route   GET /api/v1/books/suggest
@@ -37,6 +37,17 @@ router.get('/loan-policy', bookController.getPublicLoanPolicy);
 
 /** Gợi ý cá nhân dựa trên lịch sử mượn và đánh giá tốt; chỉ độc giả đã đăng nhập. */
 router.get('/recommendations', auth, requireRole('reader'), bookController.getPersonalRecommendations);
+
+/** Lịch sử tìm kiếm gần đây của độc giả đang đăng nhập. */
+router.get('/search-history', auth, requireRole('reader'), bookController.getSearchHistory);
+router.delete('/search-history', auth, requireRole('reader'), bookController.clearSearchHistory);
+router.delete(
+  '/search-history/:id',
+  auth,
+  requireRole('reader'),
+  validate(idParamSchema, 'params'),
+  bookController.deleteSearchHistoryItem
+);
 
 /**
  * @route   GET /api/v1/books/:id/related

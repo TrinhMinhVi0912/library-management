@@ -8,6 +8,7 @@ import EmptyState from '@/components/common/EmptyState.vue';
 import SkeletonCard from '@/components/common/SkeletonCard.vue';
 import bookService from '@/services/book.service';
 import recommendationCacheService from '@/services/recommendation-cache.service';
+import searchHistoryService from '@/services/search-history.service';
 import catalogService from '@/services/catalog.service';
 import forumService from '@/services/forum.service';
 import ThreadItem from '@/components/forum/ThreadItem.vue';
@@ -40,6 +41,9 @@ const suggestionsOpen = ref(false);
 const suggestionsLoading = ref(false);
 const suggestionsError = ref(false);
 const activeSuggestion = ref(-1);
+const searchHistory = ref([]);
+const historyOpen = ref(false);
+const isReader = computed(() => authStore.isAuthenticated && authStore.role === 'reader');
 const homeIsEmpty = computed(() => (
   homeBooks.value.newest.length === 0
   && homeBooks.value.popular.length === 0
@@ -137,6 +141,39 @@ async function loadSuggestions(query) {
   }
 }
 
+async function loadSearchHistory() {
+  searchHistory.value = await searchHistoryService.load(isReader.value);
+}
+
+async function handleSearchFocus() {
+  if (searchQuery.value.trim().length >= 2) {
+    historyOpen.value = false;
+    suggestionsOpen.value = suggestions.value.length > 0 || suggestionsLoading.value;
+    return;
+  }
+  await loadSearchHistory();
+  historyOpen.value = searchHistory.value.length > 0;
+}
+
+function chooseHistoryItem(item) {
+  if (!item?.query) return;
+  searchQuery.value = item.query;
+  historyOpen.value = false;
+  submitSearch();
+}
+
+async function removeHistoryItem(item) {
+  searchHistory.value = searchHistory.value.filter((entry) => entry.query !== item.query);
+  if (searchHistory.value.length === 0) historyOpen.value = false;
+  await searchHistoryService.remove(item, isReader.value);
+}
+
+async function clearAllHistory() {
+  searchHistory.value = [];
+  historyOpen.value = false;
+  await searchHistoryService.clearAll(isReader.value);
+}
+
 function handleSearchInput() {
   clearTimeout(searchTimer);
   suggestionRequestId += 1;
@@ -145,9 +182,11 @@ function handleSearchInput() {
   if (searchQuery.value.trim().length < 2) {
     suggestionsOpen.value = false;
     suggestionsLoading.value = false;
+    historyOpen.value = searchHistory.value.length > 0;
     suggestionRequestId += 1;
     return;
   }
+  historyOpen.value = false;
   suggestionsOpen.value = true;
   suggestionsLoading.value = true;
   searchTimer = setTimeout(() => loadSuggestions(searchQuery.value), 650);
@@ -156,7 +195,9 @@ function handleSearchInput() {
 function submitSearch() {
   const query = searchQuery.value.trim();
   suggestionsOpen.value = false;
+  historyOpen.value = false;
   if (!query) return;
+  searchHistory.value = searchHistoryService.addLocal(query);
   router.push({
     name: 'books',
     query: { q: query, ...(aiFeaturesEnabled && semanticSearchEnabled.value ? { mode: 'hybrid' } : {}) },
@@ -171,6 +212,7 @@ function chooseSuggestion(book) {
 function handleSuggestionKeydown(event) {
   if (event.key === 'Escape') {
     suggestionsOpen.value = false;
+    historyOpen.value = false;
     activeSuggestion.value = -1;
     return;
   }
@@ -190,7 +232,10 @@ function handleSuggestionKeydown(event) {
 }
 
 function closeSuggestions(event) {
-  if (!event.currentTarget.contains(event.relatedTarget)) suggestionsOpen.value = false;
+  if (!event.currentTarget.contains(event.relatedTarget)) {
+    suggestionsOpen.value = false;
+    historyOpen.value = false;
+  }
 }
 
 function openCategory(category) {
@@ -312,9 +357,56 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
               placeholder="Nhập tên sách, tác giả hoặc ISBN..."
               autocomplete="off"
               @input="handleSearchInput"
-              @focus="suggestionsOpen = suggestions.length > 0 || searchQuery.trim().length >= 2"
+              @focus="handleSearchFocus"
+              @click="handleSearchFocus"
               @keydown="handleSuggestionKeydown"
             >
+            <div
+              v-if="historyOpen && !suggestionsOpen && searchHistory.length"
+              class="home-suggestions home-search-history list-group"
+              role="listbox"
+              aria-label="Lịch sử tìm kiếm gần đây"
+            >
+              <div class="list-group-item search-history-header">
+                <span><i
+                  class="bi bi-clock-history me-1"
+                  aria-hidden="true"
+                />Tìm kiếm gần đây</span>
+                <button
+                  type="button"
+                  class="search-history-clear"
+                  @mousedown.prevent="clearAllHistory"
+                >
+                  Xóa tất cả
+                </button>
+              </div>
+              <div
+                v-for="item in searchHistory"
+                :key="item._id || item.query"
+                class="list-group-item list-group-item-action home-suggestion search-history-row"
+                role="option"
+                @mousedown.prevent="chooseHistoryItem(item)"
+              >
+                <span class="search-history-text">
+                  <i
+                    class="bi bi-clock-history"
+                    aria-hidden="true"
+                  />
+                  <span>{{ item.query }}</span>
+                </span>
+                <button
+                  type="button"
+                  class="search-history-remove"
+                  :aria-label="`Xóa từ khóa ${item.query}`"
+                  @mousedown.prevent.stop="removeHistoryItem(item)"
+                >
+                  <i
+                    class="bi bi-x-lg"
+                    aria-hidden="true"
+                  />
+                </button>
+              </div>
+            </div>
             <div
               v-if="suggestionsOpen"
               id="home-book-suggestions"
@@ -1164,6 +1256,16 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 .home-suggestion-author { color: #9eb4c3; font-size: .875rem; }
 .home-suggestion.active { border-color: #148caa; background: #0d4660; color: white; }
 .home-suggestion.active .home-suggestion-author { color: #c8eaf1; }
+.search-history-header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .45rem .85rem; font-size: .76rem; font-weight: 700; color: #8ec5d6 !important; }
+.search-history-clear { border: 0; background: transparent; color: #ff9b9b; font-size: .74rem; font-weight: 600; cursor: pointer; padding: .1rem .25rem; }
+.search-history-clear:hover { text-decoration: underline; }
+.search-history-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: .5rem; padding: .5rem .85rem; cursor: pointer; }
+.search-history-row:hover { background: #0d364f; color: #f1fbff; }
+.search-history-text { display: inline-flex; align-items: center; gap: .55rem; min-width: 0; overflow: hidden; }
+.search-history-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-history-text i { color: #61dce8; flex-shrink: 0; font-size: .85rem; }
+.search-history-remove { display: inline-flex; align-items: center; justify-content: center; width: 1.65rem; height: 1.65rem; flex-shrink: 0; border: 0; border-radius: 50%; background: transparent; color: #8da9bb; cursor: pointer; }
+.search-history-remove:hover { background: rgb(255 255 255 / 12%); color: #fff; }
 
 @media (max-width: 991.98px) {
   .home-new-arrivals-grid { grid-template-columns: 1fr; }
