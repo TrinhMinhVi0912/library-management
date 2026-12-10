@@ -1,10 +1,9 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth.store';
 import forumService from '@/services/forum.service';
 import ThreadList from '@/components/forum/ThreadList.vue';
-import Pagination from '@/components/common/Pagination.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -15,10 +14,15 @@ const categoriesLoading = ref(true);
 
 const threads = ref([]);
 const threadsLoading = ref(true);
+const loadingMore = ref(false);
+const loadMoreError = ref(false);
+const loadMoreSentinel = ref(null);
 const meta = ref({ page: 1, limit: 10, total: 0, totalPages: 1 });
+const hasMoreThreads = computed(() => meta.value.page < meta.value.totalPages);
+let threadsObserver = null;
+let threadRequestVersion = 0;
 
 const currentSort = ref(route.query.sort || 'active');
-const currentPage = ref(Number(route.query.page) || 1);
 const searchQuery = ref(route.query.q || '');
 const inputSearch = ref(route.query.q || '');
 
@@ -46,38 +50,63 @@ async function fetchCategories() {
   }
 }
 
-async function fetchThreads() {
-  threadsLoading.value = true;
+async function fetchThreads({ append = false, retry = false } = {}) {
+  if (append) {
+    if (loadingMore.value || threadsLoading.value || !hasMoreThreads.value || (loadMoreError.value && !retry)) return;
+    loadingMore.value = true;
+    loadMoreError.value = false;
+  } else {
+    threadRequestVersion += 1;
+    threadsLoading.value = true;
+    loadingMore.value = false;
+    loadMoreError.value = false;
+  }
+
+  const requestVersion = threadRequestVersion;
+  const requestedPage = append ? meta.value.page + 1 : 1;
   try {
     const params = {
-      page: currentPage.value,
+      page: requestedPage,
       limit: 10,
       sort: currentSort.value,
       q: searchQuery.value.trim() || undefined,
     };
     const res = await forumService.getThreads(params);
-    threads.value = res.threads || [];
-    meta.value = res.meta || { page: 1, limit: 10, total: 0, totalPages: 1 };
+    if (requestVersion !== threadRequestVersion) return;
+    const nextThreads = res.threads || [];
+    if (append) {
+      const knownIds = new Set(threads.value.map((thread) => String(thread._id)));
+      threads.value.push(...nextThreads.filter((thread) => !knownIds.has(String(thread._id))));
+    } else {
+      threads.value = nextThreads;
+    }
+    meta.value = res.meta || { page: requestedPage, limit: 10, total: 0, totalPages: 1 };
+    loadMoreError.value = false;
   } catch (err) {
+    if (requestVersion !== threadRequestVersion) return;
     console.error('Lỗi khi tải danh sách chủ đề:', err);
-    threads.value = [];
-    meta.value = { page: 1, limit: 10, total: 0, totalPages: 1 };
+    if (append) loadMoreError.value = true;
+    else {
+      threads.value = [];
+      meta.value = { page: 1, limit: 10, total: 0, totalPages: 1 };
+    }
   } finally {
-    threadsLoading.value = false;
+    if (requestVersion === threadRequestVersion) {
+      if (append) loadingMore.value = false;
+      else threadsLoading.value = false;
+    }
   }
 }
 
 function handleTabChange(tab) {
   if (currentSort.value === tab) return;
   currentSort.value = tab;
-  currentPage.value = 1;
   syncQuery();
   fetchThreads();
 }
 
 function handleSearch() {
   searchQuery.value = inputSearch.value.trim();
-  currentPage.value = 1;
   syncQuery();
   fetchThreads();
 }
@@ -85,22 +114,13 @@ function handleSearch() {
 function handleClearSearch() {
   inputSearch.value = '';
   searchQuery.value = '';
-  currentPage.value = 1;
   syncQuery();
   fetchThreads();
-}
-
-function handlePageChange(newPage) {
-  currentPage.value = newPage;
-  syncQuery();
-  fetchThreads();
-  window.scrollTo({ top: 400, behavior: 'smooth' });
 }
 
 function syncQuery() {
   const query = {};
   if (currentSort.value && currentSort.value !== 'active') query.sort = currentSort.value;
-  if (currentPage.value > 1) query.page = String(currentPage.value);
   if (searchQuery.value) query.q = searchQuery.value;
 
   router.replace({ query });
@@ -120,17 +140,31 @@ function handleCreateThread() {
 watch(
   () => route.query,
   (newQuery) => {
-    currentSort.value = newQuery.sort || 'active';
-    currentPage.value = Number(newQuery.page) || 1;
-    searchQuery.value = newQuery.q || '';
+    const nextSort = newQuery.sort || 'active';
+    const nextQuery = newQuery.q || '';
+    const filtersChanged = nextSort !== currentSort.value || nextQuery !== searchQuery.value;
+    currentSort.value = nextSort;
+    searchQuery.value = nextQuery;
     inputSearch.value = newQuery.q || '';
+    if (filtersChanged) fetchThreads();
   }
 );
+
+watch(loadMoreSentinel, (sentinel) => {
+  threadsObserver?.disconnect();
+  if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+  threadsObserver = new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting) fetchThreads({ append: true });
+  }, { rootMargin: '160px 0px' });
+  threadsObserver.observe(sentinel);
+}, { flush: 'post' });
 
 onMounted(() => {
   fetchCategories();
   fetchThreads();
 });
+
+onBeforeUnmount(() => threadsObserver?.disconnect());
 </script>
 
 <template>
@@ -385,17 +419,35 @@ onMounted(() => {
               @empty-action="handleCreateThread"
             />
 
-            <!-- Pagination -->
             <div
-              v-if="meta.totalPages > 1 && !threadsLoading"
-              class="d-flex justify-content-center mt-4"
+              ref="loadMoreSentinel"
+              class="forum-load-more d-flex justify-content-center align-items-center mt-4 py-3"
+              aria-live="polite"
             >
-              <Pagination
-                :page="meta.page"
-                :total-pages="meta.totalPages"
-                :total="meta.total"
-                @update:page="handlePageChange"
-              />
+              <span
+                v-if="loadingMore"
+                class="text-muted small"
+              >
+                <span
+                  class="spinner-border spinner-border-sm me-2"
+                  aria-hidden="true"
+                />Đang tải thêm bài viết…
+              </span>
+              <button
+                v-else-if="hasMoreThreads"
+                type="button"
+                class="btn btn-outline-primary btn-sm"
+                :disabled="loadingMore"
+                @click="fetchThreads({ append: true, retry: true })"
+              >
+                {{ loadMoreError ? 'Thử tải lại' : 'Tải thêm bài viết' }}
+              </button>
+              <span
+                v-else-if="!hasMoreThreads && threads.length"
+                class="text-muted small"
+              >
+                Bạn đã xem hết bài viết.
+              </span>
             </div>
           </section>
         </main>

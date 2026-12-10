@@ -3,6 +3,7 @@ import { formatMoney } from '@/utils/format';
 
 const defaultPolicy = {
   maxBooksPerLoan: 5,
+  maxActiveBooksPerReader: 5,
   loanDays: 14,
   maxRenewals: 2,
   renewDays: 7,
@@ -86,6 +87,7 @@ const defaultPolicy = {
           </h2>
           <ul class="about-policy-list mb-0">
             <li>Mỗi yêu cầu mượn tối đa {{ defaultPolicy.maxBooksPerLoan }} cuốn.</li>
+            <li>Tổng số sách đang chờ xử lý hoặc đang mượn cùng lúc tối đa {{ defaultPolicy.maxActiveBooksPerReader }} cuốn.</li>
             <li>Thời hạn mượn mặc định {{ defaultPolicy.loanDays }} ngày.</li>
             <li>Có thể yêu cầu gia hạn tối đa {{ defaultPolicy.maxRenewals }} lần, mỗi lần thêm {{ defaultPolicy.renewDays }} ngày; yêu cầu cần được duyệt.</li>
             <li>Khi hết bản có thể mượn, độc giả có thể tham gia hàng chờ đặt trước; bản giữ cho người đến lượt trong {{ defaultPolicy.reservationHoldDays }} ngày.</li>
