@@ -1,5 +1,5 @@
 const ApiError = require('../api-error');
-const { Author, Category, Fine, ForumReport, ForumThread, Loan, Notification, Publisher, RenewalRequest, User } = require('../models');
+const { Author, Category, Fine, ForumPost, ForumReport, ForumThread, Loan, Notification, Publisher, RenewalRequest, User } = require('../models');
 
 async function groupCounts(model, field, match = {}) {
   const values = await model.aggregate([
@@ -55,15 +55,22 @@ async function getAdminStatistics(section, actor) {
     return { total: statuses.reduce((sum, item) => sum + item.count, 0), statuses };
   }
   case 'forum': {
-    const [reportCounts, threadCounts] = await Promise.all([
+    const [reportCounts, threadCounts, pendingThreads, pendingPosts] = await Promise.all([
       groupCounts(ForumReport, 'status'),
       groupCounts(ForumThread, 'status'),
+      ForumThread.countDocuments({ status: 'pending' }),
+      ForumPost.countDocuments({ status: 'pending' }),
     ]);
     const reports = includeKnownKeys(reportCounts, ['open', 'resolved', 'dismissed']);
-    const threads = includeKnownKeys(threadCounts, ['active', 'hidden']);
+    const threads = includeKnownKeys(threadCounts, ['active', 'hidden', 'pending']);
     return {
       reports: { total: reports.reduce((sum, item) => sum + item.count, 0), statuses: reports },
       threads: { total: threads.reduce((sum, item) => sum + item.count, 0), statuses: threads },
+      pendingModeration: {
+        total: pendingThreads + pendingPosts,
+        threads: pendingThreads,
+        posts: pendingPosts,
+      },
     };
   }
   case 'notifications': {
