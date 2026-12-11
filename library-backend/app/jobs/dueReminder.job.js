@@ -1,6 +1,7 @@
 const { Loan, Notification } = require('../models');
 const notifyService = require('../services/notify.service');
 const auditService = require('../services/audit.service');
+const mailService = require('../services/mail.service');
 
 async function run({ now = new Date() } = {}) {
   const end = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);
@@ -30,6 +31,7 @@ async function run({ now = new Date() } = {}) {
       if (error.code === 11000) continue;
       throw error;
     }
+    mailService.sendDueReminderEmail(reader, readerLoans, now).catch(() => {});
     await auditService.log({ action: 'job.dueReminder', targetType: 'User', targetId: reader, detail: { loanCodes: readerLoans.map((loan) => loan.code) } });
     reminderCount += 1;
   }

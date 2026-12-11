@@ -5,6 +5,7 @@ const { parsePagination, buildPaginationMeta } = require('../utils/pagination.ut
 const settingsService = require('./settings.service');
 const notifyService = require('./notify.service');
 const auditService = require('./audit.service');
+const mailService = require('./mail.service');
 
 function withSession(query, session) {
   return session ? query.session(session) : query;
@@ -86,13 +87,18 @@ async function notifyAvailable(reservation) {
   if (!reservation) return null;
   const book = await Book.findById(reservation.book).select('title').lean();
   const holdDate = reservation.holdUntil ? new Date(reservation.holdUntil).toLocaleDateString('vi-VN') : '';
-  return notifyService.notifyUser(reservation.reader, {
+  const notification = await notifyService.notifyUser(reservation.reader, {
     type: 'reservation',
     title: 'Sách đặt trước đã sẵn sàng',
     content: `Sách “${book?.title || 'bạn đã đặt trước'}” đang được giữ cho bạn${holdDate ? ` đến hết ngày ${holdDate}` : ''}. Hãy gửi yêu cầu mượn trước hạn.`,
     link: `/books/${reservation.book}`,
     expiresAt: reservation.holdUntil,
   });
+  mailService.sendReservationAvailableEmail(reservation.reader, {
+    bookTitle: book?.title,
+    holdUntil: reservation.holdUntil,
+  }).catch(() => {});
+  return notification;
 }
 
 async function createReservation(readerId, bookId) {

@@ -6,6 +6,7 @@ const notifyService = require('./notify.service');
 const countersService = require('./counters.service');
 const auditService = require('./audit.service');
 const fineService = require('./fine.service');
+const mailService = require('./mail.service');
 const reservationService = require('./reservation.service');
 const loanEligibilityService = require('./loan-eligibility.service');
 const codeUtil = require('../utils/code.util');
@@ -380,6 +381,7 @@ async function approveLoan(loanId, staffId, options = {}) {
     link: `/my/loans/${approvedLoan._id}`,
     createdBy: staffId,
   });
+  mailService.sendLoanApprovedEmail(readerId, approvedLoan).catch(() => {});
 
   notifyService.emitLoanUpdated(readerId, approvedLoan._id.toString(), 'approved');
   await countersService.emitStaffCounters();
@@ -721,6 +723,12 @@ async function returnItems(loanId, items, staffId, options = {}) {
   } finally { await session.endSession(); }
   const readerId = result.loan.reader.toString();
   await notifyService.notifyUser(readerId, { type: 'loan', title: 'Đã ghi nhận trả sách', content: `Phiếu ${result.loan.code} đã cập nhật. Tổng tiền phạt: ${result.totalFine.toLocaleString('vi-VN')}đ.`, link: `/my/loans/${result.loan._id}`, createdBy: staffId });
+  if (result.totalFine > 0 && result.fines?.length) {
+    mailService.sendNewFineEmail(readerId, result.fines, {
+      loanCode: result.loan.code,
+      totalFine: result.totalFine,
+    }).catch(() => {});
+  }
   notifyService.emitLoanUpdated(readerId, result.loan._id.toString(), result.loan.status);
   for (const requestId of result.cancelledRenewalIds) {
     notifyService.emitRenewalUpdated(readerId, requestId, 'cancelled');

@@ -94,8 +94,10 @@ const config = {
     fallbackProvider: (process.env.CHATBOT_FALLBACK_PROVIDER || 'openai').toLowerCase(),
     geminiApiKey: process.env.GEMINI_API_KEY || '',
     geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
+    geminiTokenQuota: Math.max(0, Number(process.env.GEMINI_TOKEN_QUOTA) || 1000000),
     openaiApiKey: process.env.OPENAI_API_KEY || '',
     openaiModel: process.env.OPENAI_MODEL || 'gpt-4o-mini',
+    openaiTokenQuota: Math.max(0, Number(process.env.OPENAI_TOKEN_QUOTA) || 1000000),
     timeoutMs: Number(process.env.CHATBOT_TIMEOUT_MS) || 20000,
     plannerEnabled: process.env.CHATBOT_PLANNER_ENABLED !== 'false',
     plannerTimeoutMs: Number(process.env.CHATBOT_PLANNER_TIMEOUT_MS) || 6000,
@@ -106,6 +108,15 @@ const config = {
   jobs: {
     secret: process.env.JOBS_SECRET || '',
     disableInternalCron: process.env.DISABLE_INTERNAL_CRON === 'true',
+  },
+  mail: {
+    enabled: process.env.MAIL_ENABLED === 'true',
+    host: process.env.MAIL_HOST || 'smtp.gmail.com',
+    port: parseInt(process.env.MAIL_PORT, 10) || 465,
+    secure: process.env.MAIL_SECURE !== 'false',
+    user: process.env.MAIL_USER || '',
+    pass: process.env.MAIL_PASS || '',
+    from: process.env.MAIL_FROM || process.env.MAIL_USER || '',
   },
   enableDocs: process.env.ENABLE_DOCS === 'true',
 };

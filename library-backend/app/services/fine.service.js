@@ -3,6 +3,7 @@ const ApiError = require('../api-error');
 const { Fine, FinePayment, User } = require('../models');
 const notifyService = require('./notify.service');
 const auditService = require('./audit.service');
+const mailService = require('./mail.service');
 const { parsePagination, buildPaginationMeta } = require('../utils/pagination.util');
 
 /** Tạo một khoản phạt; caller chịu trách nhiệm truyền session khi ở transaction. */
@@ -57,6 +58,7 @@ async function createManualFine(data, staffId, options = {}) {
     content: `Khoản phạt ${fine.amount.toLocaleString('vi-VN')}đ: ${fine.reason}`,
     link: '/my/fines', createdBy: staffId,
   });
+  mailService.sendNewFineEmail(data.reader, [fine]).catch(() => {});
   await auditService.log({ actor: staffId, action: 'fine.create', targetType: 'Fine', targetId: fine._id, detail: { reader: data.reader, amount: fine.amount, type: data.type }, ip: options.ip || null });
   return fine;
 }
