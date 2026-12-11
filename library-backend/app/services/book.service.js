@@ -66,6 +66,37 @@ const generateUniqueSlug = async (baseText, excludeId = null) => {
 };
 
 /**
+ * Loại bỏ các ID trùng lặp, giữ nguyên thứ tự chọn ban đầu
+ * @param {Array<string>} ids
+ * @returns {string[]}
+ */
+const dedupeIds = (ids) => {
+  if (!Array.isArray(ids)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const rawId of ids) {
+    const id = String(rawId || '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
+};
+
+/**
+ * Tạo chuỗi tên tác giả hiển thị theo đúng thứ tự mảng ID đã chọn
+ * @param {Array<string>} authorIds
+ * @returns {Promise<string>}
+ */
+const buildAuthorTextFromIds = async (authorIds) => {
+  const uniqueIds = dedupeIds(authorIds);
+  if (uniqueIds.length === 0) return '';
+  const authorDocs = await Author.find({ _id: { $in: uniqueIds } }).select('name').lean();
+  const nameById = new Map(authorDocs.map((doc) => [String(doc._id), doc.name]));
+  return uniqueIds.map((id) => nameById.get(id)).filter(Boolean).join(', ');
+};
+
+/**
  * Xác thực tính hợp lệ của các ID tham chiếu (tác giả, thể loại, nhà xuất bản)
  * @param {object} param
  * @param {string[]} [param.authors]
@@ -73,16 +104,18 @@ const generateUniqueSlug = async (baseText, excludeId = null) => {
  * @param {string} [param.publisher]
  */
 const validateReferences = async ({ authors, categories, publisher }) => {
-  if (authors && authors.length > 0) {
-    const authorCount = await Author.countDocuments({ _id: { $in: authors } });
-    if (authorCount !== authors.length) {
+  const uniqueAuthors = dedupeIds(authors);
+  if (uniqueAuthors.length > 0) {
+    const authorCount = await Author.countDocuments({ _id: { $in: uniqueAuthors } });
+    if (authorCount !== uniqueAuthors.length) {
       throw ApiError.badRequest('Một hoặc nhiều tác giả được chọn không tồn tại trong hệ thống');
     }
   }
 
-  if (categories && categories.length > 0) {
-    const categoryCount = await Category.countDocuments({ _id: { $in: categories } });
-    if (categoryCount !== categories.length) {
+  const uniqueCategories = dedupeIds(categories);
+  if (uniqueCategories.length > 0) {
+    const categoryCount = await Category.countDocuments({ _id: { $in: uniqueCategories } });
+    if (categoryCount !== uniqueCategories.length) {
       throw ApiError.badRequest('Một hoặc nhiều thể loại được chọn không tồn tại trong hệ thống');
     }
   }
@@ -101,9 +134,12 @@ const validateReferences = async ({ authors, categories, publisher }) => {
  * @param {object} [context]
  */
 async function createBook(data, context = {}) {
+  const normalizedAuthors = dedupeIds(data.authors);
+  const normalizedCategories = dedupeIds(data.categories);
+
   await validateReferences({
-    authors: data.authors,
-    categories: data.categories,
+    authors: normalizedAuthors,
+    categories: normalizedCategories,
     publisher: data.publisher,
   });
 
@@ -115,11 +151,10 @@ async function createBook(data, context = {}) {
     ? await generateUniqueSlug(data.slug)
     : await generateUniqueSlug(data.title);
 
-  // Tự động tạo authorText nếu có danh sách authors mà chưa có text
+  // Tự động tạo authorText theo đúng thứ tự đồng tác giả nếu chưa nhập tay
   let authorText = data.authorText ? data.authorText.trim() : '';
-  if (!authorText && Array.isArray(data.authors) && data.authors.length > 0) {
-    const authorDocs = await Author.find({ _id: { $in: data.authors } }).select('name').lean();
-    authorText = authorDocs.map((a) => a.name).join(', ');
+  if (!authorText && normalizedAuthors.length > 0) {
+    authorText = await buildAuthorTextFromIds(normalizedAuthors);
   }
 
   const totalCopies = typeof data.totalCopies === 'number' ? data.totalCopies : 0;
@@ -128,6 +163,8 @@ async function createBook(data, context = {}) {
 
   const book = await Book.create({
     ...data,
+    authors: normalizedAuthors,
+    categories: normalizedCategories,
     code,
     slug,
     authorText,
@@ -323,9 +360,12 @@ async function updateBook(id, data, context = {}) {
     throw ApiError.notFound('Không tìm thấy thông tin sách');
   }
 
+  const normalizedAuthors = data.authors !== undefined ? dedupeIds(data.authors) : undefined;
+  const normalizedCategories = data.categories !== undefined ? dedupeIds(data.categories) : undefined;
+
   await validateReferences({
-    authors: data.authors,
-    categories: data.categories,
+    authors: normalizedAuthors,
+    categories: normalizedCategories,
     publisher: data.publisher,
   });
 
@@ -377,16 +417,19 @@ async function updateBook(id, data, context = {}) {
     }
   }
 
-  // Cập nhật tác giả & authorText
-  if (data.authors !== undefined) {
-    book.authors = data.authors;
-    if (data.authorText !== undefined) {
-      book.authorText = data.authorText ? data.authorText.trim() : '';
-    } else if (Array.isArray(data.authors) && data.authors.length > 0) {
-      const authorDocs = await Author.find({ _id: { $in: data.authors } }).select('name').lean();
-      book.authorText = authorDocs.map((a) => a.name).join(', ');
+  // Cập nhật tác giả & đồng bộ authorText theo đúng thứ tự đồng tác giả
+  if (normalizedAuthors !== undefined) {
+    const previousAutoText = await buildAuthorTextFromIds(book.authors);
+    const incomingText = typeof data.authorText === 'string' ? data.authorText.trim() : '';
+    const isManualCustomText = Boolean(incomingText) && incomingText !== previousAutoText;
+
+    book.authors = normalizedAuthors;
+    if (isManualCustomText) {
+      book.authorText = incomingText;
+    } else if (normalizedAuthors.length > 0) {
+      book.authorText = await buildAuthorTextFromIds(normalizedAuthors);
     } else {
-      book.authorText = '';
+      book.authorText = incomingText;
     }
   } else if (data.authorText !== undefined) {
     book.authorText = data.authorText ? data.authorText.trim() : '';
@@ -398,7 +441,7 @@ async function updateBook(id, data, context = {}) {
   if (data.publisher !== undefined) book.publisher = data.publisher || null;
   if (data.publishYear !== undefined) book.publishYear = data.publishYear;
   if (data.price !== undefined) book.price = data.price;
-  if (data.categories !== undefined) book.categories = data.categories;
+  if (normalizedCategories !== undefined) book.categories = normalizedCategories;
   if (data.language !== undefined) book.language = data.language;
   if (data.pages !== undefined) book.pages = data.pages;
   if (data.description !== undefined) book.description = data.description;
@@ -912,6 +955,21 @@ async function getRankedPublicBooks(query, { page, limit, skip }) {
     };
   }).sort((a, b) => b.searchScore - a.searchScore || b.borrowCount - a.borrowCount);
 
+  if (page === 1) {
+    auditService.log({
+      action: 'ai.search.semantic',
+      targetType: 'BookSearch',
+      detail: {
+        mode: query.mode,
+        query: rawKeyword.slice(0, 120),
+        cleanedQuery: cleanedQuery.slice(0, 120),
+        vectorCandidates: vectorIds.length,
+        metadataCandidates: identifierCandidates.length,
+        resultCount: rankedBooks.length,
+      },
+    }).catch(() => {});
+  }
+
   return {
     books: rankedBooks.slice(skip, skip + limit),
     meta: {
@@ -1220,6 +1278,17 @@ async function getPersonalRecommendations(userId, limit = 12, options = {}) {
     throw new ApiError(503, 'Phản hồi từ dịch vụ gợi ý sách không hợp lệ.');
   }
   const ranked = Array.isArray(result.results) ? result.results : [];
+  auditService.log({
+    actor: userId || null,
+    action: 'ai.recommendation.personal',
+    targetType: 'Recommendation',
+    detail: {
+      longTermCount: longTermItems.length,
+      searchCount: searchItems.length,
+      resultCount: ranked.length,
+      excludedCount: excludedSet.size,
+    },
+  }).catch(() => {});
   const rankById = new Map(ranked.map((item, index) => [String(item.book_id), { index, score: item.score }]));
   const books = await Book.find({
     _id: { $in: ranked.map((item) => item.book_id), $nin: excludedIds },
