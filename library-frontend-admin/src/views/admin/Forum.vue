@@ -5,11 +5,13 @@ import { useToast } from 'vue-toastification';
 import Swal from 'sweetalert2';
 import DataTable from '@/components/admin/DataTable.vue';
 import AdminStatistics from '@/components/admin/AdminStatistics.vue';
+import ForumModerationTab from '@/components/admin/ForumModerationTab.vue';
 import {
   createAdminForumCategory,
   deleteAdminForumCategory,
   deleteAdminForumPost,
   getAdminForumCategories,
+  getAdminForumModeration,
   getAdminForumReports,
   getAdminForumThreads,
   hideAdminForumPost,
@@ -42,13 +44,15 @@ const modalOpen = ref(false);
 const savingCategory = ref(false);
 const editingCategory = ref(null);
 const categoryForm = reactive({ name: '', slug: '', description: '', order: 0 });
+const pendingModerationCount = ref(0);
 
 const views = [
+  { key: 'moderation', label: 'Duyệt bài mới', icon: 'bi-shield-check' },
   { key: 'reports', label: 'Báo cáo', icon: 'bi-flag' },
   { key: 'threads', label: 'Chủ đề', icon: 'bi-chat-left-text' },
   { key: 'categories', label: 'Chuyên mục', icon: 'bi-tags' },
 ];
-const view = computed(() => views.some((item) => item.key === route.query.view) ? String(route.query.view) : 'reports');
+const view = computed(() => views.some((item) => item.key === route.query.view) ? String(route.query.view) : 'moderation');
 const page = computed(() => Math.max(1, Number(route.query.page) || 1));
 const status = computed(() => String(route.query.status || 'open'));
 const targetType = computed(() => String(route.query.targetType || ''));
@@ -73,6 +77,7 @@ const sortBy = computed(() => sortValue.value.replace(/^-/, ''));
 const sortOrder = computed(() => sortValue.value.startsWith('-') ? 'desc' : 'asc');
 
 onMounted(() => {
+  if (view.value !== 'moderation') loadPendingModerationCount();
   if (view.value === 'reports') loadReports();
   if (view.value === 'threads') loadThreads();
   if (view.value === 'categories') loadCategories();
@@ -85,6 +90,20 @@ watch(() => [view.value, route.query.q, route.query.threadPage], () => {
 });
 watch(view, (value) => { if (value === 'categories') loadCategories(); });
 
+async function loadPendingModerationCount() {
+  try {
+    const response = await getAdminForumModeration({ page: 1, limit: 1 });
+    pendingModerationCount.value = Number(response.meta?.total) || 0;
+  } catch {
+    // Giữ nguyên số đếm cũ nếu lỗi mạng tạm thời
+  }
+}
+
+function handleModerationUpdated({ total }) {
+  pendingModerationCount.value = Number(total) || 0;
+  statisticsRefreshKey.value += 1;
+}
+
 function setQuery(values) {
   const nextQuery = { ...route.query, ...values };
   Object.keys(nextQuery).forEach((key) => { if (nextQuery[key] === '' || nextQuery[key] == null) delete nextQuery[key]; });
@@ -92,7 +111,7 @@ function setQuery(values) {
 }
 
 function chooseView(value) {
-  setQuery({ view: value === 'reports' ? undefined : value, page: undefined, threadPage: undefined, q: undefined, sort: undefined });
+  setQuery({ view: value === 'moderation' ? undefined : value, page: undefined, threadPage: undefined, q: undefined, sort: undefined });
 }
 
 async function loadReports() {
@@ -327,7 +346,7 @@ async function removeCategory(category) {
     <div class="page-heading forum-heading">
       <div>
         <h1>Kiểm duyệt diễn đàn</h1><p class="text-muted-strong mb-0">
-          Xử lý báo cáo và quản lý chủ đề, chuyên mục.
+          Duyệt bài đăng mới, xử lý báo cáo vi phạm và quản lý chủ đề, chuyên mục diễn đàn.
         </p>
       </div>
     </div>
@@ -357,10 +376,19 @@ async function removeCategory(category) {
           :class="tab.icon"
           aria-hidden="true"
         />{{ tab.label }}
+        <span
+          v-if="tab.key === 'moderation' && pendingModerationCount > 0"
+          class="tab-badge"
+        >{{ pendingModerationCount }}</span>
       </button>
     </div>
 
-    <template v-if="view === 'reports'">
+    <ForumModerationTab
+      v-if="view === 'moderation'"
+      @updated="handleModerationUpdated"
+    />
+
+    <template v-else-if="view === 'reports'">
       <DataTable
         :columns="reportColumns"
         :rows="activeReports"
@@ -710,7 +738,7 @@ async function removeCategory(category) {
 
 <style scoped lang="scss">
 .breadcrumb-line { display: flex; align-items: center; gap: .5rem; margin-bottom: 1rem; color: #6b7280; font-size: .825rem; }.forum-heading { margin-bottom: 1.25rem; }.forum-heading p { margin-top: .35rem; font-size: .9rem; }
-.forum-tabs { display: flex; gap: .35rem; margin-bottom: 1rem; padding: .3rem; border-bottom: 1px solid #e5e7eb; }.forum-tab { display: inline-flex; align-items: center; gap: .45rem; padding: .65rem 1rem; border: 0; border-radius: .5rem .5rem 0 0; background: transparent; color: #6b7280; }.forum-tab:hover { background: #f8fafc; color: #1d4ed8; }.forum-tab.is-active { border-bottom: 2px solid #2563eb; color: #1d4ed8; font-weight: 600; }
+.forum-tabs { display: flex; gap: .35rem; margin-bottom: 1rem; padding: .3rem; border-bottom: 1px solid #e5e7eb; }.forum-tab { display: inline-flex; align-items: center; gap: .45rem; padding: .65rem 1rem; border: 0; border-radius: .5rem .5rem 0 0; background: transparent; color: #6b7280; }.forum-tab:hover { background: #f8fafc; color: #1d4ed8; }.forum-tab.is-active { border-bottom: 2px solid #2563eb; color: #1d4ed8; font-weight: 600; }.tab-badge { display: inline-flex; min-width: 1.3rem; height: 1.3rem; align-items: center; justify-content: center; padding: 0 .38rem; border-radius: 999px; background: #fee2e2; color: #b91c1c; font-size: .72rem; font-weight: 700; }
 .toolbar-filters { display: flex; flex-wrap: wrap; gap: .75rem; }.filter-field { display: grid; min-width: 150px; gap: .25rem; color: #6b7280; font-size: .75rem; }.report-target { display: grid; min-width: 190px; max-width: 320px; gap: .2rem; }.report-target p { display: -webkit-box; overflow: hidden; margin: 0; color: #6b7280; font-size: .78rem; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }.report-target small { font-size: .72rem; }.reporter-cell,.thread-title { display: grid; gap: .2rem; }.reporter-cell small,.thread-title small { color: #6b7280; font-size: .75rem; }.type-badge,.state-chip { display: inline-flex; padding: .28rem .5rem; border-radius: 999px; background: #eff6ff; color: #1d4ed8; font-size: .72rem; white-space: nowrap; }.state-chips { display: flex; flex-wrap: wrap; gap: .3rem; }.state-chip.pinned { background: #f5f3ff; color: #6d28d9; }.state-chip.locked { background: #fff7ed; color: #c2410c; }.report-actions,.thread-actions { display: flex; flex-wrap: wrap; gap: .35rem; }.empty-state,.panel-state { display: flex; align-items: center; justify-content: center; gap: .6rem; padding: 1.25rem; color: #6b7280; }.categories-panel { padding: 1.2rem; }.categories-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .75rem; }.categories-heading h2 { margin: 0; font-size: 1rem; }.categories-heading p { margin: .3rem 0 0; color: #6b7280; font-size: .8rem; }.category-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem 0; border-top: 1px solid #e5e7eb; }.category-info { display: grid; gap: .2rem; }.category-info small,.category-info p { margin: 0; color: #6b7280; font-size: .78rem; }.category-actions { display: flex; gap: .35rem; }.modal-backdrop-custom { position: fixed; z-index: 1050; inset: 0; display: grid; overflow-y: auto; place-items: center; padding: 1rem; background: rgb(17 24 39 / 45%); }.category-modal { width: min(100%, 520px); padding: 1.35rem; box-shadow: 0 20px 50px rgb(17 24 39 / 20%); }.modal-heading { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 1.1rem; }.modal-heading h2 { margin: .2rem 0 0; font-size: 1.2rem; }.eyebrow { color: #6b7280; font-size: .75rem; }.icon-close { width: 2.25rem; height: 2.25rem; border: 0; border-radius: .5rem; background: #f3f4f6; }.form-field { display: grid; gap: .35rem; margin-bottom: 1rem; font-size: .85rem; }.modal-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
 @media (max-width: 575.98px) { .forum-tabs { overflow-x: auto; }.forum-tab { flex: 1 0 auto; }.categories-heading { align-items: flex-start; flex-direction: column; }.category-row { align-items: flex-start; flex-direction: column; }.report-actions,.thread-actions { align-items: flex-start; flex-direction: column; }.toolbar-filters { display: grid; grid-template-columns: 1fr; } }
 </style>

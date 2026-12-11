@@ -418,7 +418,7 @@ async function reviewPendingContent(targetType, targetId, actor, decision, reaso
 }
 
 async function rejectAllHighRiskPending(actor) {
-  if (!config.forumModeration.enabled) throw new ApiError(503, 'Tính năng duyệt hàng loạt theo điểm Toxic đang tạm ẩn.');
+  if (!config.forumModeration.enabled) throw new ApiError(503, 'Tính năng từ chối hàng loạt theo cảnh báo AI đang tạm ẩn.');
   const threshold = config.forumModeration.threshold;
   const filter = {
     status: 'pending',
@@ -442,7 +442,7 @@ async function rejectAllHighRiskPending(actor) {
         item.id,
         actor,
         'reject',
-        `Từ chối hàng loạt: điểm rủi ro AI đạt ngưỡng ${threshold}.`
+        `Nội dung chưa đáp ứng quy định diễn đàn (AI cảnh báo vượt ngưỡng ${Math.round(threshold * 100)}%).`
       );
       rejected += 1;
     } catch (_error) {
