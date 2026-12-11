@@ -98,6 +98,7 @@ router.patch('/users/:id/role', requireRole('admin'), validate({ params: userIdP
 router.get('/settings', requireRole('admin'), settingController.getSettings);
 router.put('/settings', requireRole('admin'), validate(settingsUpdateSchema, 'body'), settingController.updateSettings);
 router.get('/audit-logs', requireRole('admin'), validate(auditLogsQuerySchema, 'query'), auditLogController.getAuditLogs);
+router.get('/audit-logs/ai-token-status', requireRole('admin'), auditLogController.getAiTokenStatus);
 router.post('/users/:id/password-reset', validate(userIdParamSchema, 'params'), userController.requestPasswordReset);
 
 router.route('/forum/categories')

@@ -1,4 +1,5 @@
 const config = require('../config');
+const auditService = require('./audit.service');
 
 function getSyncHeaders() {
   return {
@@ -60,6 +61,12 @@ async function syncBookVector(book) {
       console.warn(`[VectorSync] Upsert vector sách ${bookId} trả HTTP ${response.status}`);
       return false;
     }
+    auditService.log({
+      action: 'ai.vector.upsert',
+      targetType: 'Book',
+      targetId: book._id,
+      detail: { title: book.title || '', status: book.status || 'active' },
+    }).catch(() => {});
     return true;
   } catch (error) {
     console.warn(`[VectorSync] Không thể đồng bộ vector sách ${bookId}:`, error.message);
@@ -83,6 +90,12 @@ async function deleteBookVector(bookId) {
       console.warn(`[VectorSync] Xóa vector sách ${bookId} trả HTTP ${response.status}`);
       return false;
     }
+    auditService.log({
+      action: 'ai.vector.delete',
+      targetType: 'Book',
+      targetId: bookId,
+      detail: { bookId: String(bookId) },
+    }).catch(() => {});
     return true;
   } catch (error) {
     console.warn(`[VectorSync] Không thể xóa vector sách ${bookId}:`, error.message);

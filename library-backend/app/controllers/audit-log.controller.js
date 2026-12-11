@@ -6,4 +6,9 @@ const getAuditLogs = asyncHandler(async (req, res) => {
   return ok(res, result.items, result.meta);
 });
 
-module.exports = { getAuditLogs };
+const getAiTokenStatus = asyncHandler(async (_req, res) => {
+  const status = await auditService.getAiTokenStatus();
+  return ok(res, status);
+});
+
+module.exports = { getAuditLogs, getAiTokenStatus };

@@ -369,3 +369,8 @@ export async function uploadAdminImage(file, folder = 'books') {
   });
   return response.data?.data || null;
 }
+
+export async function getAdminAiTokenStatus() {
+  const response = await api.get('/admin/audit-logs/ai-token-status');
+  return response.data?.data || null;
+}
