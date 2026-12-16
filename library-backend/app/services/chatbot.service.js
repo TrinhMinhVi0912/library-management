@@ -120,6 +120,10 @@ function normalizeText(value) {
     .toLowerCase();
 }
 
+/**
+ * Ẩn toàn bộ dữ liệu định danh nhạy cảm (PII: email, SĐT, CCCD, ObjectId, JWT, OTP, mật khẩu)
+ * trước khi đưa câu hỏi vào bộ lập kế hoạch hoặc gửi ra API LLM bên ngoài.
+ */
 function redactSensitiveText(value) {
   return String(value || '')
     .replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g, '[email đã ẩn]')
@@ -157,6 +161,7 @@ function containsSensitivePayload(value) {
     || /\b(?:cccd|can cuoc|ho chieu|ma doc gia|ngay sinh|dia chi nha|sinh ngay|ten toi la|toi ten la|ho ten cua toi)\b/.test(normalized);
 }
 
+/** Kiểm tra người dùng có đang hỏi thông tin liên hệ/định danh cá nhân mà chatbot không được phép trả lời hay không. */
 function asksForUnsupportedPersonalData(message) {
   const value = normalizeText(message);
   const asksContactOrIdentity = /email|so dien thoai|dia chi|ngay sinh|ma doc gia|cccd|can cuoc|ho chieu/.test(value);
@@ -165,6 +170,7 @@ function asksForUnsupportedPersonalData(message) {
     || /tai khoan ten|nguoi dung ten|doc gia ten|thong tin ca nhan cua/.test(value);
 }
 
+/** Kiểm tra người dùng có tự tiết lộ PII (họ tên, ngày sinh, địa chỉ, CCCD...) để chặn tức thì tại Tầng 1 (0 ms). */
 function includesSensitiveSelfDisclosure(message) {
   const value = normalizeText(message);
   return /\b(?:ten toi la|toi ten(?: la)?\b|minh ten(?: la)?\b|ho ten cua toi|sinh ngay|ngay sinh (?:cua )?toi|dia chi (?:nha )?(?:cua )?toi|cccd cua toi|can cuoc cua toi|ho chieu cua toi)\b/.test(value);
@@ -557,6 +563,7 @@ function sanitizePlan(rawPlan, fallbackPlan, role) {
   };
 }
 
+/** Lấy danh sách nhà cung cấp LLM hợp lệ theo thứ tự ưu tiên: primaryProvider (mặc định gemini) -> fallbackProvider (mặc định openai). */
 function getAvailableProviders() {
   return [...new Set([config.chatbot.primaryProvider, config.chatbot.fallbackProvider])]
     .filter((provider) => PROVIDERS.has(provider) && getProviderConfig(provider)?.key);
@@ -568,6 +575,7 @@ function getProviderConfig(provider) {
   return null;
 }
 
+/** Gọi Google Gemini qua Interactions API (store: false để không lưu hội thoại phía nhà cung cấp, thinking_level: 'low' giảm độ trễ). */
 async function requestGemini(providerConfig, systemPrompt, userPrompt, options = {}) {
   const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
     method: 'POST',
@@ -609,6 +617,7 @@ async function requestGemini(providerConfig, systemPrompt, userPrompt, options =
   };
 }
 
+/** Gọi OpenAI qua Responses API (nhà cung cấp dự phòng khi Gemini lỗi mạng/hết quota). */
 async function requestOpenAi(providerConfig, systemPrompt, userPrompt, options = {}) {
   const response = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
@@ -653,6 +662,10 @@ async function generateWithProvider(provider, systemPrompt, userPrompt, options 
   return requestOpenAi(providerConfig, systemPrompt, userPrompt, options);
 }
 
+/**
+ * Điều phối gọi LLM theo chuỗi dự phòng: thử primaryProvider trước (Gemini),
+ * nếu gặp lỗi tạm thời (401/403/404/429/5xx hoặc timeout) sẽ tự động chuyển sang fallbackProvider (OpenAI).
+ */
 async function routeToLlm(systemPrompt, userPrompt, options = {}) {
   const providers = getAvailableProviders();
   if (!providers.length) throw new ApiError(503, 'Chatbot chưa được cấu hình khóa API cho Gemini hoặc OpenAI.');
@@ -671,6 +684,11 @@ async function routeToLlm(systemPrompt, userPrompt, options = {}) {
   throw new ApiError(503, 'Các dịch vụ trả lời đang tạm thời không khả dụng. Vui lòng thử lại sau.');
 }
 
+/**
+ * Bộ lập kế hoạch đa ý định bằng LLM (Multi-Intent Planner):
+ * Chỉ chạy khi câu hỏi dài (>= 12 từ), có >= 2 dấu hỏi, có từ nối đa ý hoặc nối tiếp ngữ cảnh.
+ * Trả về JSON danh sách intents + rag_queries (temperature = 0, timeout 6s); nếu lỗi thì rơi về rulePlan.
+ */
 async function planQueryWithLlm(safeMessage, role, safeHistory, fallbackPlan) {
   const systemPrompt = [
     'Bạn là bộ phân tích ý định (Query Planner) cho trợ lý thư viện. Chỉ trả về duy nhất 1 JSON object hợp lệ, không giải thích thêm.',
@@ -1207,6 +1225,7 @@ async function fetchAdminStatsData(sectionsInput, user) {
   };
 }
 
+/** Truy vấn kho tri thức tài liệu thư viện (Qdrant collection `library_chat_knowledge_v1`) theo đúng vai trò audience. */
 async function retrieveKnowledge(query, role, limit = 5) {
   const serviceUrl = config.semanticSearch.serviceUrl;
   if (!serviceUrl || !query || query.trim().length < 2) return [];
@@ -1328,6 +1347,14 @@ function buildSynthesisPrompts(safeMessage, safeHistory, contextBundle, role = '
   return { systemPrompt, userPrompt };
 }
 
+/**
+ * Điểm vào chính của Chatbot (được chatbot.controller.js gọi):
+ * - Tiền xử lý (0 ms): Chào hỏi/small-talk -> Chặn PII tự tiết lộ -> Chặn hỏi thông tin cá nhân không hỗ trợ -> Ẩn PII (redact).
+ * - Tầng 1 (Hybrid Planner): Câu ngắn dùng Rule Router; câu dài/đa ý gọi LLM Planner để tách nhiều intent.
+ * - Tầng 2 (Parallel Grounded Retrieval): Truy vấn song song MongoDB (có kiểm soát RBAC theo role) + Qdrant RAG.
+ * - Tầng 3 (LLM Synthesis + Fallback): Tổng hợp câu trả lời tự nhiên bằng Gemini -> dự phòng OpenAI -> dự phòng cuối `library-data`,
+ *   đồng thời ghi nhận số token & độ trễ vào AuditLog để Admin theo dõi hạn mức API key.
+ */
 async function answer(message, user, history = []) {
   if (!config.chatbot.enabled) throw new ApiError(503, 'Chatbot hiện đang tạm tắt.');
 

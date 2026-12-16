@@ -380,13 +380,14 @@ async function updateBook(id, data, context = {}) {
   // Số sách đang được mượn (hoặc giữ) = totalCopies - availableCopies
   let requestedStockTotal = null;
   let availableCopiesAfterIncrease = null;
+  let decreaseStockPlan = null;
   if (data.totalCopies !== undefined) {
     const newTotal = Number(data.totalCopies);
     const currentlyBorrowed = Math.max(0, book.totalCopies - book.availableCopies);
 
     if (newTotal < currentlyBorrowed) {
       throw ApiError.badRequest(
-        `Không thể giảm tổng số lượng sách xuống ${newTotal} vì hiện đang có ${currentlyBorrowed} cuốn đang được mượn`
+        `Không thể giảm tổng số lượng sách xuống ${newTotal} vì hiện đang có ${currentlyBorrowed} cuốn đang được mượn hoặc đang được giữ`
       );
     }
 
@@ -394,10 +395,12 @@ async function updateBook(id, data, context = {}) {
       // Cộng tồn trong transaction riêng cùng lúc phân bổ bản mới cho hàng đặt trước.
       requestedStockTotal = newTotal;
       availableCopiesAfterIncrease = newTotal - currentlyBorrowed;
-    } else {
-      // Khi giảm tồn, giữ lại số bản đang được mượn/đặt giữ.
-      book.availableCopies = newTotal - currentlyBorrowed;
-      book.totalCopies = newTotal;
+    } else if (newTotal < book.totalCopies) {
+      // Giảm tồn nguyên tử có điều kiện để tránh lost update với approveLoan/returnItems chạy đồng thời.
+      decreaseStockPlan = {
+        expectedTotal: book.totalCopies,
+        delta: book.totalCopies - newTotal,
+      };
     }
   }
 
@@ -449,6 +452,28 @@ async function updateBook(id, data, context = {}) {
   if (data.status !== undefined) book.status = data.status;
 
   await book.save();
+
+  if (decreaseStockPlan) {
+    const decreased = await Book.findOneAndUpdate(
+      {
+        _id: book._id,
+        totalCopies: decreaseStockPlan.expectedTotal,
+        availableCopies: { $gte: decreaseStockPlan.delta },
+      },
+      {
+        $inc: {
+          totalCopies: -decreaseStockPlan.delta,
+          availableCopies: -decreaseStockPlan.delta,
+        },
+      },
+      { new: true }
+    );
+    if (!decreased) {
+      throw ApiError.conflict('Tồn kho vừa được cập nhật bởi giao dịch khác, vui lòng tải lại và thử lại');
+    }
+    book.totalCopies = decreased.totalCopies;
+    book.availableCopies = decreased.availableCopies;
+  }
 
   let offeredReservations = [];
   if (requestedStockTotal !== null) {
@@ -750,7 +775,17 @@ function cleanSemanticQuery(rawQuery) {
   return cleaned.length >= 2 ? cleaned : compact;
 }
 
+/**
+ * Tìm kiếm sách theo chế độ Semantic-only hoặc Hybrid (từ khóa + ngữ nghĩa):
+ * - Bước 1: Làm sạch truy vấn và gọi microservice Python (/search) lấy ứng viên vector từ Qdrant.
+ *           Nếu dịch vụ AI lỗi/timeout -> tự động fallback về tìm kiếm từ khóa (lexical) để không gián đoạn.
+ * - Bước 2 (chế độ hybrid): Tìm thêm ứng viên khớp metadata (mã, ISBN, tiêu đề, tác giả, thể loại) và MongoDB $text.
+ * - Bước 3: Hợp nhất tập ứng viên, tính điểm Lexical và trộn với điểm Semantic theo công thức:
+ *           searchScore = 0.55 * semanticScore + 0.45 * lexicalSignal (+ 0.12 thưởng nếu khớp cả 2 nhánh).
+ * - Bước 4: Ghi nhật ký AI (tab Nhật ký AI -> Tìm kiếm/Gợi ý) và phân trang kết quả.
+ */
 async function getRankedPublicBooks(query, { page, limit, skip }) {
+  // Bước 4: Gửi 2 nhóm tín hiệu sang dịch vụ Python (/recommend) để trộn 70% dài hạn + 30% lịch sử tìm kiếm
   const serviceUrl = config.semanticSearch.serviceUrl.replace(/\/$/, '');
   const fallbackToLexical = async (reason) => {
     console.warn(`[Semantic Search] Chuyển sang tìm kiếm từ khóa dự phòng (${reason})`);
@@ -928,6 +963,7 @@ async function getRankedPublicBooks(query, { page, limit, skip }) {
     const rawTextScore = textScoreById.get(String(book._id)) || 0;
     const normalizedTextScore = maxTextScore > 0 ? Math.min(1, rawTextScore / maxTextScore) : 0;
 
+    // Tính điểm khớp từ khóa (lexicalSignal ∈ [0, 1]) theo mức độ ưu tiên: mã sách > ISBN > cụm tiêu đề > tác giả > thể loại > tỷ lệ từ
     let metadataScore = 0;
     if (codeMatch) metadataScore = 1;
     else if (isbnMatch) metadataScore = 0.98;
@@ -944,6 +980,7 @@ async function getRankedPublicBooks(query, { page, limit, skip }) {
         : 0
     );
 
+    // Công thức hợp nhất Hybrid: 55% ngữ nghĩa + 45% từ khóa + 0.12 điểm thưởng đồng thuận khi cả 2 nhánh cùng tìm thấy
     const searchScore = query.mode === 'hybrid'
       ? Number(((semanticScore * 0.55) + (lexicalSignal * 0.45) + (semanticScore > 0 && lexicalSignal > 0 ? 0.12 : 0)).toFixed(4))
       : semanticScore;
@@ -1090,6 +1127,11 @@ function storePersonalRecommendationSnapshot(userId, result, limit) {
   return { ...result, books: result.books.slice(0, limit) };
 }
 
+/**
+ * Tính hệ số suy giảm theo thời gian (Exponential Time Decay):
+ * - Tương tác càng mới -> hệ số càng gần 1.0; sau mỗi `halfLifeDays` ngày hệ số giảm một nửa,
+ *   nhưng không thấp hơn `minFactor` để vẫn giữ ký ức sở thích cũ.
+ */
 function computeRecencyDecay(dateValue, halfLifeDays = 90, minFactor = 0.45) {
   if (!dateValue) return 0.75;
   const timestamp = new Date(dateValue).getTime();
@@ -1129,11 +1171,13 @@ async function getPersonalRecommendations(userId, limit = 12, options = {}) {
   const { allowFallbackWhenDisabled = false, forcePopularFallback = false } = options;
   if (!config.semanticSearch.enabled && !allowFallbackWhenDisabled) throw new ApiError(503, 'Gợi ý sách đang tạm ẩn.');
   const safeLimit = Math.max(1, Math.min(Number(limit) || 12, 30));
+  // Bước 1: Kiểm tra bộ đệm 5 phút theo userId để tránh gọi lại Python/Qdrant liên tục khi tải lại trang
   if (!forcePopularFallback) {
     const cached = await readCachedPersonalRecommendations(userId, safeLimit);
     if (cached) return cached;
   }
   const calculationLimit = 30;
+  // Bước 2: Đọc song song 4 nguồn tín hiệu của độc giả từ MongoDB (phiếu mượn, kệ sách, đánh giá, 10 tìm kiếm gần nhất)
   const [loans, shelves, reviews, recentSearches] = await Promise.all([
     Loan.find({
       reader: userId,
@@ -1194,6 +1238,7 @@ async function getPersonalRecommendations(userId, limit = 12, options = {}) {
     .slice(0, 100);
   const profileIds = rankedProfileEntries.map(([id]) => id);
 
+  // Bước 3: Tính trọng số cho nhánh Tìm kiếm ngắn hạn = độ lặp lại (freqBoost) * suy giảm thời gian (chu kỳ bán rã 21 ngày)
   const searchItems = (recentSearches || [])
     .filter((item) => item?.query && item.query.trim().length >= 2)
     .map((item) => {
@@ -1205,6 +1250,7 @@ async function getPersonalRecommendations(userId, limit = 12, options = {}) {
       };
     });
 
+  // Trường hợp độc giả mới (Cold-Start: chưa mượn, chưa có kệ, chưa tìm kiếm) -> gợi ý sách mượn nhiều & sách mới
   if (forcePopularFallback || !config.semanticSearch.enabled || (profileIds.length === 0 && searchItems.length === 0)) {
     const fallback = await Book.find({ status: 'active', _id: { $nin: excludedIds } })
       .sort({ borrowCount: -1, createdAt: -1 })
@@ -1241,6 +1287,7 @@ async function getPersonalRecommendations(userId, limit = 12, options = {}) {
     return storePersonalRecommendationSnapshot(userId, { books: [], reason: 'no-profile-books', excludedCount: excludedSet.size }, safeLimit);
   }
 
+  // Bước 4: Gửi 2 nhóm tín hiệu sang dịch vụ Python (/recommend) để trộn 70% dài hạn + 30% lịch sử tìm kiếm
   const serviceUrl = config.semanticSearch.serviceUrl.replace(/\/$/, '');
   if (!serviceUrl) throw new ApiError(503, 'Dịch vụ gợi ý sách chưa được cấu hình.');
   let response;
@@ -1289,6 +1336,7 @@ async function getPersonalRecommendations(userId, limit = 12, options = {}) {
       excludedCount: excludedSet.size,
     },
   }).catch(() => {});
+  // Bước 5: Nạp đầy đủ thông tin sách từ MongoDB, giữ đúng thứ hạng AI, giới hạn tối đa 2 cuốn/tác giả và lưu cache 5 phút
   const rankById = new Map(ranked.map((item, index) => [String(item.book_id), { index, score: item.score }]));
   const books = await Book.find({
     _id: { $in: ranked.map((item) => item.book_id), $nin: excludedIds },

@@ -22,8 +22,12 @@ async function run({ now = new Date() } = {}) {
         );
         if (!expiredLoan) return;
         for (const item of expiredLoan.items) {
-          const restored = await Book.updateOne({ _id: item.book }, { $inc: { availableCopies: 1 } }, { session });
-          if (restored.matchedCount === 0) throw new Error(`Không tìm thấy sách ${item.book} khi hoàn kho`);
+          const restored = await Book.updateOne(
+            { _id: item.book, $expr: { $lt: ['$availableCopies', '$totalCopies'] } },
+            { $inc: { availableCopies: 1 } },
+            { session }
+          );
+          if (restored.modifiedCount === 0) throw new Error(`Không thể hoàn kho cho sách ${item.book} (không tồn tại hoặc tồn kho không khớp)`);
           const offered = await reservationService.reserveReturnedCopy(item.book, { now, session });
           if (offered) offeredReservations.push(offered);
         }

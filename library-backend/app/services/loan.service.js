@@ -251,42 +251,42 @@ async function cancelLoan(userId, loanId) {
   let offeredReservations = [];
 
   try {
-    session.startTransaction();
-
-    const loan = await Loan.findOne({ _id: loanId, reader: userId }).session(session);
-    if (!loan) {
-      throw ApiError.notFound('Phiếu mượn không tồn tại');
-    }
-
-    if (!['pending', 'approved'].includes(loan.status)) {
-      throw ApiError.badRequest(`Không thể hủy phiếu mượn ở trạng thái "${loan.status}"`);
-    }
-
-    wasPending = loan.status === 'pending';
-
-    // Nếu phiếu đã duyệt, hoàn tồn kho cho từng quyển sách
-    if (loan.status === 'approved') {
-      for (const item of loan.items) {
-        await Book.findByIdAndUpdate(
-          item.book,
-          { $inc: { availableCopies: 1 } },
-          { session }
-        );
-        const offered = await reservationService.reserveReturnedCopy(item.book, { session });
-        if (offered) offeredReservations.push(offered);
+    await session.withTransaction(async () => {
+      offeredReservations = [];
+      const loan = await Loan.findOne({ _id: loanId, reader: userId }).session(session);
+      if (!loan) {
+        throw ApiError.notFound('Phiếu mượn không tồn tại');
       }
-    }
 
-    loan.status = 'cancelled';
-    await loan.save({ session });
+      if (!['pending', 'approved'].includes(loan.status)) {
+        throw ApiError.badRequest(`Không thể hủy phiếu mượn ở trạng thái "${loan.status}"`);
+      }
 
-    await session.commitTransaction();
-    cancelledLoan = loan;
-  } catch (error) {
-    await session.abortTransaction();
-    throw error;
+      wasPending = loan.status === 'pending';
+
+      // Nếu phiếu đã duyệt, hoàn tồn kho nguyên tử có điều kiện availableCopies < totalCopies
+      if (loan.status === 'approved') {
+        for (const item of loan.items) {
+          const restored = await Book.updateOne(
+            { _id: item.book, $expr: { $lt: ['$availableCopies', '$totalCopies'] } },
+            { $inc: { availableCopies: 1 } },
+            { session }
+          );
+          if (!restored.modifiedCount) {
+            throw ApiError.conflict(`Không thể hoàn tồn kho cho sách "${item.titleSnapshot || item.book}" vì tồn kho không khớp`);
+          }
+          const offered = await reservationService.reserveReturnedCopy(item.book, { session });
+          if (offered) offeredReservations.push(offered);
+        }
+      }
+
+      loan.status = 'cancelled';
+      loan.closedAt = new Date();
+      await loan.save({ session });
+      cancelledLoan = loan;
+    });
   } finally {
-    session.endSession();
+    await session.endSession();
   }
 
   // Phát sự kiện Socket và cập nhật số đếm sau commit
@@ -330,6 +330,17 @@ async function approveLoan(loanId, staffId, options = {}) {
         throw ApiError.badRequest('Chỉ có thể duyệt phiếu mượn ở trạng thái chờ duyệt');
       }
 
+      const reader = await User.findById(loan.reader).select('status unpaidFineTotal').session(session);
+      if (!reader) {
+        throw ApiError.notFound('Độc giả không tồn tại');
+      }
+      if (reader.status !== 'active') {
+        throw ApiError.conflict('Không thể duyệt phiếu vì tài khoản độc giả đang bị khóa');
+      }
+      if ((reader.unpaidFineTotal || 0) > 0) {
+        throw ApiError.conflict('Không thể duyệt phiếu vì độc giả đang có khoản phạt chưa thanh toán');
+      }
+
       for (const item of loan.items) {
         const bookId = item.book && item.book._id ? item.book._id : item.book;
         const heldReservation = await reservationService.findAvailableReservation(loan.reader, bookId, session);
@@ -337,18 +348,22 @@ async function approveLoan(loanId, staffId, options = {}) {
           if (!heldReservation.holdUntil || (new Date(heldReservation.holdUntil) < new Date() && new Date(loan.createdAt) > new Date(heldReservation.holdUntil))) {
             throw ApiError.conflict('Thời hạn giữ sách đặt trước đã hết');
           }
+          const activeBook = await Book.exists({ _id: bookId, status: 'active' }).session(session);
+          if (!activeBook) {
+            throw ApiError.unprocessableEntity(`Sách "${item.titleSnapshot || 'không xác định'}" hiện đã ngừng phục vụ`);
+          }
           await reservationService.fulfillReservation(heldReservation, session);
           continue;
         }
         const updatedBook = await Book.findOneAndUpdate(
-          { _id: bookId, availableCopies: { $gte: 1 } },
+          { _id: bookId, status: 'active', availableCopies: { $gte: 1 } },
           { $inc: { availableCopies: -1 } },
           { session, new: true }
         );
 
         if (!updatedBook) {
           throw ApiError.unprocessableEntity(
-            `Sách "${item.titleSnapshot || 'không xác định'}" đã hết bản sao có thể mượn`
+            `Sách "${item.titleSnapshot || 'không xác định'}" đã hết bản sao có thể mượn hoặc đã bị ẩn`
           );
         }
       }
@@ -489,9 +504,21 @@ async function handoverLoan(loanId, staffId, options = {}) {
         throw ApiError.badRequest('Chỉ có thể giao sách cho phiếu mượn đã được duyệt');
       }
 
+      const now = new Date();
+      if (loan.pickupDeadline && new Date(loan.pickupDeadline) < now) {
+        throw ApiError.conflict('Phiếu mượn đã quá hạn nhận sách, không thể giao');
+      }
+
+      const reader = await User.findById(loan.reader).select('status').session(session);
+      if (!reader) {
+        throw ApiError.notFound('Độc giả không tồn tại');
+      }
+      if (reader.status !== 'active') {
+        throw ApiError.conflict('Không thể giao sách vì tài khoản độc giả đang bị khóa');
+      }
+
       const settings = await settingsService.getSettings();
       const loanDays = settings.loanDays;
-      const now = new Date();
       const dueDate = new Date(now.getTime() + loanDays * 24 * 60 * 60 * 1000);
 
       for (const item of loan.items) {
@@ -691,7 +718,14 @@ async function returnItems(loanId, items, staffId, options = {}) {
           if (!stockUpdate.modifiedCount) throw ApiError.conflict('Không thể giảm tồn kho: số lượng bản sách không hợp lệ');
         }
         else {
-          await Book.updateOne({ _id: book._id }, { $inc: { availableCopies: 1 } }, { session });
+          const restored = await Book.updateOne(
+            { _id: book._id, $expr: { $lt: ['$availableCopies', '$totalCopies'] } },
+            { $inc: { availableCopies: 1 } },
+            { session }
+          );
+          if (!restored.modifiedCount) {
+            throw ApiError.conflict(`Không thể hoàn tồn kho cho sách "${book.title || book._id}" vì số bản khả dụng đã đạt tổng số bản`);
+          }
           const offered = await reservationService.reserveReturnedCopy(book._id, { now, session });
           if (offered) offeredReservations.push(offered);
         }

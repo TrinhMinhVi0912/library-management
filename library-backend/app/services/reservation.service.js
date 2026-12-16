@@ -1,11 +1,12 @@
 const mongoose = require('mongoose');
 const ApiError = require('../api-error');
-const { Reservation, Book } = require('../models');
+const { Reservation, Book, User } = require('../models');
 const { parsePagination, buildPaginationMeta } = require('../utils/pagination.util');
 const settingsService = require('./settings.service');
 const notifyService = require('./notify.service');
 const auditService = require('./audit.service');
 const mailService = require('./mail.service');
+const loanEligibilityService = require('./loan-eligibility.service');
 
 function withSession(query, session) {
   return session ? query.session(session) : query;
@@ -102,10 +103,30 @@ async function notifyAvailable(reservation) {
 }
 
 async function createReservation(readerId, bookId) {
-  const book = await Book.findById(bookId).select('status availableCopies');
+  const reader = await User.findById(readerId).select('status unpaidFineTotal').lean();
+  if (!reader) throw ApiError.notFound('Độc giả không tồn tại');
+  if (reader.status !== 'active') {
+    throw ApiError.forbidden('Tài khoản của bạn đang bị khóa, không thể đặt trước sách');
+  }
+  if ((reader.unpaidFineTotal || 0) > 0) {
+    throw ApiError.badRequest('Bạn đang có tiền phạt chưa thanh toán, vui lòng thanh toán trước khi đặt trước sách');
+  }
+
+  const book = await Book.findById(bookId).select('status availableCopies title').lean();
   if (!book) throw ApiError.notFound('Sách không tồn tại');
   if (book.status !== 'active') throw ApiError.badRequest('Sách hiện không khả dụng để đặt trước');
   if (book.availableCopies > 0) throw ApiError.conflict('Sách vẫn còn bản có thể mượn, chưa thể đặt trước');
+
+  const activeLoans = await loanEligibilityService.getActiveLoans(readerId);
+  const blockedBookIds = await loanEligibilityService.getBlockedBookIds(
+    readerId,
+    new Set([String(bookId)]),
+    activeLoans
+  );
+  if (blockedBookIds.has(String(bookId))) {
+    throw ApiError.conflict('Bạn đang có yêu cầu còn hiệu lực, đang mượn hoặc đã báo mất cuốn sách này nên không thể đặt trước');
+  }
+
   try {
     const [reservation] = await Reservation.create([{ reader: readerId, book: bookId, status: 'waiting' }]);
     await auditService.log({ actor: readerId, action: 'reservation.create', targetType: 'Reservation', targetId: reservation._id, detail: { book: bookId } });

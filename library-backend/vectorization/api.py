@@ -18,6 +18,9 @@ from qdrant_client import QdrantClient, models
 from sentence_transformers import SentenceTransformer
 
 
+# =============================================================================
+# CẤU HÌNH MÔ HÌNH EMBEDDING VÀ CSDL VECTOR QDRANT (đọc từ library-backend/.env)
+# =============================================================================
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 load_dotenv(BACKEND_DIR / ".env")
 MODEL_NAME = os.getenv("EMBEDDING_MODEL", "dangvantuan/vietnamese-embedding").strip()
@@ -31,12 +34,15 @@ BOOK_POINT_NAMESPACE = uuid.UUID("18ab8e50-3a6e-4e1c-95bd-21fa6b793650")
 
 
 def stable_book_point_id(book_id: str) -> str:
+    """Chuyển MongoDB ObjectId (24 ký tự hex) thành UUID cố định làm khóa chính trong Qdrant."""
     return str(uuid.uuid5(BOOK_POINT_NAMESPACE, f"library-book:{book_id}"))
 
+# Lưu giữ model và kết nối Qdrant xuyên suốt vòng đời server để không phải nạp lại mỗi request
 runtime: dict[str, Any] = {}
 
 
 def get_effective_model_limit(model: SentenceTransformer) -> int:
+    """Tính độ dài chuỗi token tối đa an toàn (tránh vượt max_position_embeddings của PhoBERT)."""
     transformer = model[0]
     model_config = getattr(getattr(transformer, "auto_model", None), "config", None)
     max_positions = getattr(model_config, "max_position_embeddings", model.max_seq_length)
@@ -109,6 +115,7 @@ class KnowledgeSearchRequest(BaseModel):
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    """Khởi tạo 1 lần duy nhất khi bật FastAPI: nạp mô hình embedding tiếng Việt và kết nối Qdrant."""
     model = SentenceTransformer(MODEL_NAME)
     model.max_seq_length = get_effective_model_limit(model)
     runtime["model"] = model
@@ -137,8 +144,16 @@ def health() -> dict[str, str]:
 
 @app.post("/search")
 def search_books(payload: SearchRequest, x_service_key: str | None = Header(default=None)) -> dict[str, Any]:
+    """
+    Endpoint tìm kiếm ngữ nghĩa cho sách:
+    1. Làm sạch câu truy vấn (bỏ cụm mở đầu thừa) -> tách từ tiếng Việt (pyvi) -> sinh vector 768 chiều chuẩn hóa L2.
+    2. Lọc theo metadata trên Qdrant (chỉ sách active + thể loại/tác giả/NXB/năm nếu có).
+    3. Truy vấn Cosine Similarity với ngưỡng tối thiểu (score_threshold) và lọc độ rơi tương đối (relative_drop)
+       so với kết quả Top 1 để loại bớt sách nhiễu ở đuôi danh sách.
+    """
     verify_service_key(x_service_key)
     cleaned_query = clean_semantic_query(payload.query)
+    # Tách từ tiếng Việt bằng pyvi (bắt buộc cho họ PhoBERT) rồi mã hóa thành vector chuẩn hóa L2
     query_vector = runtime["model"].encode(
         tokenize(cleaned_query), normalize_embeddings=True, convert_to_numpy=True
     ).tolist()
@@ -186,6 +201,7 @@ def search_books(payload: SearchRequest, x_service_key: str | None = Header(defa
         for point in result.points
         if point.payload and point.payload.get("book_id")
     ]
+    # Lọc thêm theo độ rơi tương đối: bỏ các sách kém điểm Top 1 quá relative_drop (mặc định 0.14)
     if points and payload.relative_drop > 0:
         min_relative = max(effective_threshold, points[0]["score"] - payload.relative_drop)
         points = [item for item in points if item["score"] >= min_relative]
@@ -197,6 +213,10 @@ def upsert_book_vector(
     payload: BookUpsertRequest,
     x_service_key: str | None = Header(default=None),
 ) -> dict[str, Any]:
+    """
+    Đồng bộ vector cho 1 cuốn sách lên Qdrant (được Node backend gọi khi thêm/sửa sách).
+    Ghép Tên sách + Tác giả + Thể loại + Mô tả -> tách từ pyvi -> mã hóa 768d -> upsert vào Qdrant.
+    """
     verify_service_key(x_service_key)
     parts = [
         f"Tên sách: {payload.title}",
@@ -253,6 +273,11 @@ def delete_book_vector(
 
 
 def build_weighted_profile_vector(items: list[WeightedTextItem]) -> list[float] | None:
+    """
+    Tổng hợp nhiều văn bản kèm trọng số (đã tính time-decay từ Node) thành 1 vector đại diện duy nhất:
+    - Bước 1: Tách từ pyvi và mã hóa từng văn bản thành vector chuẩn hóa L2.
+    - Bước 2: Cộng có trọng số (weighted sum) rồi chuẩn hóa lại L2 để dùng trực tiếp cho Cosine Similarity.
+    """
     valid_items = [item for item in items if item.text.strip() and item.weight > 0]
     if not valid_items:
         return None
@@ -276,6 +301,7 @@ def query_book_candidates(
     conditions: list[models.FieldCondition],
     limit: int,
 ) -> dict[str, float]:
+    """Truy vấn Top ứng viên sách từ Qdrant cho 1 vector hồ sơ, trả về map {book_id: cosine_score}."""
     result = runtime["qdrant"].query_points(
         collection_name=COLLECTION_NAME,
         query=query_vector,
@@ -294,6 +320,13 @@ def query_book_candidates(
 
 @app.post("/recommend")
 def recommend_books(payload: RecommendationRequest, x_service_key: str | None = Header(default=None)) -> dict[str, Any]:
+    """
+    Endpoint Gợi ý sách cá nhân hóa theo kiến trúc 2-Vector + Score Fusion:
+    1. Tạo 2 vector độc lập: long_term_vector (sở thích dài hạn) và search_vector (lịch sử tìm kiếm gần đây).
+    2. Truy vấn Qdrant riêng cho từng vector (đã loại trừ các sách độc giả từng mượn/lưu kệ/đánh giá).
+    3. Trộn điểm cuối theo tỷ lệ 70% dài hạn + 30% tìm kiếm (nếu thiếu 1 nhánh thì dồn 100% cho nhánh còn lại).
+    4. Sắp xếp giảm dần theo điểm tổng hợp và trả về Top limit cuốn sách.
+    """
     verify_service_key(x_service_key)
     long_term_items = list(payload.long_term_items)
     if not long_term_items and payload.profile_texts:
@@ -364,6 +397,10 @@ def recommend_books(payload: RecommendationRequest, x_service_key: str | None = 
 
 @app.post("/knowledge/search")
 def search_knowledge(payload: KnowledgeSearchRequest, x_service_key: str | None = Header(default=None)) -> dict[str, Any]:
+    """
+    Endpoint RAG cho Chatbot: mã hóa câu hỏi bằng pyvi + vietnamese-embedding,
+    chỉ truy vấn các tài liệu đã duyệt (status = 'approved') khớp đúng nhóm người dùng (audience: guest/reader/staff/admin).
+    """
     verify_service_key(x_service_key)
     query_vector = runtime["model"].encode(
         tokenize(payload.query.strip()), normalize_embeddings=True, convert_to_numpy=True

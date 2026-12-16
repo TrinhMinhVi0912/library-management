@@ -1,9 +1,10 @@
 const mongoose = require('mongoose');
 const ApiError = require('../api-error');
-const { Fine, FinePayment, User } = require('../models');
+const { Fine, User } = require('../models');
 const notifyService = require('./notify.service');
 const auditService = require('./audit.service');
 const mailService = require('./mail.service');
+const finePaymentService = require('./fine-payment.service');
 const { parsePagination, buildPaginationMeta } = require('../utils/pagination.util');
 
 /** Tạo một khoản phạt; caller chịu trách nhiệm truyền session khi ở transaction. */
@@ -64,8 +65,13 @@ async function createManualFine(data, staffId, options = {}) {
 }
 
 async function payFine(fineId, staffId, options = {}) {
-  const activePayment = await FinePayment.exists({ fine: fineId, status: 'pending', expiresAt: { $gt: new Date() } });
-  if (activePayment) throw ApiError.conflict('Khoản phạt đang có link PayOS chờ thanh toán; vui lòng kiểm tra trạng thái trước khi thu tại quầy');
+  const reconciled = await finePaymentService.reconcilePendingFinePayment(fineId, options);
+  if (reconciled.settled) {
+    throw ApiError.conflict('Khoản phạt này vừa được thanh toán trực tuyến qua PayOS, không cần thu lại tại quầy');
+  }
+  if (reconciled.activePending) {
+    throw ApiError.conflict('Khoản phạt đang có link PayOS chờ thanh toán; vui lòng kiểm tra trạng thái trước khi thu tại quầy');
+  }
   const session = await mongoose.startSession();
   let fine;
   try {
@@ -95,8 +101,13 @@ async function payFine(fineId, staffId, options = {}) {
 }
 
 async function waiveFine(fineId, adminId, reason, options = {}) {
-  const activePayment = await FinePayment.exists({ fine: fineId, status: 'pending', expiresAt: { $gt: new Date() } });
-  if (activePayment) throw ApiError.conflict('Khoản phạt đang có link PayOS chờ thanh toán; vui lòng kiểm tra trạng thái trước khi miễn');
+  const reconciled = await finePaymentService.reconcilePendingFinePayment(fineId, options);
+  if (reconciled.settled) {
+    throw ApiError.conflict('Khoản phạt này đã được thanh toán trực tuyến qua PayOS nên không thể miễn');
+  }
+  if (reconciled.activePending) {
+    throw ApiError.conflict('Khoản phạt đang có link PayOS chờ thanh toán; vui lòng kiểm tra trạng thái trước khi miễn');
+  }
   const session = await mongoose.startSession();
   let fine;
   try {

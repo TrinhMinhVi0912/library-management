@@ -66,7 +66,7 @@ async function syncBookVector(book) {
       targetType: 'Book',
       targetId: book._id,
       detail: { title: book.title || '', status: book.status || 'active' },
-    }).catch(() => {});
+    }).catch(() => { });
     return true;
   } catch (error) {
     console.warn(`[VectorSync] Không thể đồng bộ vector sách ${bookId}:`, error.message);
@@ -95,7 +95,7 @@ async function deleteBookVector(bookId) {
       targetType: 'Book',
       targetId: bookId,
       detail: { bookId: String(bookId) },
-    }).catch(() => {});
+    }).catch(() => { });
     return true;
   } catch (error) {
     console.warn(`[VectorSync] Không thể xóa vector sách ${bookId}:`, error.message);

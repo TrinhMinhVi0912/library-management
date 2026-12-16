@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const ApiError = require('../api-error');
-const { Loan, RenewalRequest, Reservation } = require('../models');
+const { Loan, RenewalRequest, Reservation, User } = require('../models');
 const settingsService = require('./settings.service');
 const notifyService = require('./notify.service');
 const countersService = require('./counters.service');
@@ -12,6 +12,14 @@ async function requestRenewal(loanId, bookId, userId, reason) {
   let renewal;
   try {
     await session.withTransaction(async () => {
+      const reader = await User.findById(userId).select('status unpaidFineTotal').session(session);
+      if (!reader) throw ApiError.notFound('Độc giả không tồn tại');
+      if (reader.status !== 'active') {
+        throw ApiError.forbidden('Tài khoản của bạn đang bị khóa, không thể gửi yêu cầu gia hạn');
+      }
+      if ((reader.unpaidFineTotal || 0) > 0) {
+        throw ApiError.badRequest('Bạn đang có tiền phạt chưa thanh toán, vui lòng thanh toán trước khi gia hạn sách');
+      }
       const loan = await Loan.findOne({ _id: loanId, reader: userId }).session(session);
       if (!loan) throw ApiError.notFound('Phiếu mượn không tồn tại hoặc không thuộc về bạn', null, 'RENEW_LOAN_NOT_FOUND');
       const item = loan.items.find((entry) => entry.book.toString() === bookId);
@@ -128,6 +136,13 @@ async function approveRenewal(requestId, staffId, options = {}) {
       const loan = await Loan.findById(request.loan).session(session);
       if (!loan || loan.reader.toString() !== request.reader.toString()) {
         throw ApiError.conflict('Phiếu mượn không còn hợp lệ', null, 'RENEW_LOAN_INVALID');
+      }
+      const reader = await User.findById(request.reader).select('status unpaidFineTotal').session(session);
+      if (!reader || reader.status !== 'active') {
+        throw ApiError.conflict('Không thể duyệt gia hạn vì tài khoản độc giả đang bị khóa');
+      }
+      if ((reader.unpaidFineTotal || 0) > 0) {
+        throw ApiError.conflict('Không thể duyệt gia hạn vì độc giả đang có khoản phạt chưa thanh toán');
       }
       const item = loan.items.find((entry) => entry.book.toString() === request.book.toString());
       if (!item || item.status !== 'borrowing') throw ApiError.conflict('Sách không còn ở trạng thái đang mượn', null, 'RENEW_ITEM_NOT_BORROWING');

@@ -5,6 +5,7 @@ const MAX_HISTORY_PER_READER = 50;
 const MIN_QUERY_LENGTH = 2;
 const MAX_QUERY_LENGTH = 200;
 
+/** Chuẩn hóa truy vấn để gộp trùng (cắt khoảng trắng thừa, đưa về chữ thường). */
 function normalizeSearchQuery(rawQuery) {
   return String(rawQuery || '')
     .trim()
@@ -12,6 +13,7 @@ function normalizeSearchQuery(rawQuery) {
     .toLowerCase();
 }
 
+/** Lọc bỏ dữ liệu nhạy cảm (email, số điện thoại, CCCD 9-12 số, chuỗi JWT) không lưu vào lịch sử tìm kiếm. */
 function containsSensitiveText(value) {
   return /[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/.test(value)
     || /(?:\+?84|0)(?:[ .-]?\d){8,10}/.test(value)
@@ -57,6 +59,7 @@ async function recordReaderSearch({ userId, query, scope = 'all', page = 1, resu
     { upsert: true, new: true }
   );
 
+  // Xóa cache gợi ý sách của độc giả ngay khi có tìm kiếm mới để nhánh 2-Vector cập nhật kịp thời
   recommendationCacheService.clear(userId);
 
   // Dọn bớt các mục quá giới hạn lưu trữ gần nhất của độc giả
@@ -87,7 +90,8 @@ async function deleteReaderSearchItem(userId, itemId) {
   if (!userId || !itemId) return { deletedCount: 0 };
   const result = await SearchHistory.deleteOne({ _id: itemId, reader: userId });
   if (result.deletedCount > 0) {
-    recommendationCacheService.clear(userId);
+    // Xóa cache gợi ý sách của độc giả ngay khi có tìm kiếm mới để nhánh 2-Vector cập nhật kịp thời
+  recommendationCacheService.clear(userId);
   }
   return { deletedCount: result.deletedCount || 0 };
 }
@@ -95,6 +99,7 @@ async function deleteReaderSearchItem(userId, itemId) {
 async function clearReaderSearchHistory(userId) {
   if (!userId) return { deletedCount: 0 };
   const result = await SearchHistory.deleteMany({ reader: userId });
+  // Xóa cache gợi ý sách của độc giả ngay khi có tìm kiếm mới để nhánh 2-Vector cập nhật kịp thời
   recommendationCacheService.clear(userId);
   return { deletedCount: result.deletedCount || 0 };
 }

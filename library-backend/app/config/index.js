@@ -85,7 +85,7 @@ const config = {
     enabled: aiFeaturesEnabled && process.env.FORUM_MODERATION_ENABLED !== 'false',
     serviceUrl: process.env.FORUM_MODERATION_URL || '',
     apiKey: process.env.FORUM_MODERATION_API_KEY || '',
-    threshold: Number(process.env.FORUM_MODERATION_THRESHOLD) || 0.7,
+    threshold: Number(process.env.FORUM_MODERATION_THRESHOLD) || 0.8,
     timeoutMs: Number(process.env.FORUM_MODERATION_TIMEOUT_MS) || 5000,
   },
   chatbot: {

@@ -170,4 +170,57 @@ async function getFinePaymentStatus(readerId, paymentId, options = {}) {
   return paymentView(payment);
 }
 
-module.exports = { createFinePayment, getFinePaymentStatus };
+/**
+ * Đối soát giao dịch PayOS đang ở trạng thái pending của một khoản phạt trước khi thu tiền mặt hoặc miễn phạt.
+ * - Nếu PayOS đã PAID: tự động ghi nhận thanh toán và trả `{ settled: true }` để tránh thu trùng.
+ * - Nếu link vẫn đang chờ thanh toán (còn hạn): trả `{ activePending: true }`.
+ * - Nếu đã hủy/hết hạn: cập nhật trạng thái và giải phóng khóa `activePaymentId`.
+ */
+async function reconcilePendingFinePayment(fineId, options = {}) {
+  const pendingPayment = await FinePayment.findOne({ fine: fineId, status: 'pending' }).sort({ createdAt: -1 });
+  if (!pendingPayment) return { settled: false, activePending: false };
+
+  const now = new Date();
+  if (!config.payos.enabled) {
+    return { settled: false, activePending: pendingPayment.expiresAt > now };
+  }
+
+  let providerData;
+  try {
+    providerData = await payosService.getPaymentLink(pendingPayment.orderCode);
+  } catch {
+    // Nếu không hỏi được PayOS, giữ an toàn khi link còn hiệu lực
+    return { settled: false, activePending: pendingPayment.expiresAt > now };
+  }
+
+  const providerStatus = String(providerData?.status || '').toUpperCase();
+  pendingPayment.providerStatus = providerStatus || pendingPayment.providerStatus;
+
+  if (providerStatus === 'PAID') {
+    const amountPaid = Number(providerData.amountPaid ?? pendingPayment.amount);
+    const amountRemaining = Number(providerData.amountRemaining ?? 0);
+    if (amountPaid >= pendingPayment.amount && amountRemaining <= 0) {
+      await settlePayosPayment(pendingPayment._id, providerData, options);
+      return { settled: true, activePending: false };
+    }
+  }
+
+  if (providerStatus === 'CANCELLED') {
+    pendingPayment.status = 'cancelled';
+    await pendingPayment.save();
+    await Fine.updateOne({ _id: fineId, activePaymentId: pendingPayment._id }, { $set: { activePaymentId: null, activePaymentExpiresAt: null } });
+    return { settled: false, activePending: false };
+  }
+
+  if (providerStatus === 'EXPIRED' || pendingPayment.expiresAt <= now) {
+    pendingPayment.status = 'expired';
+    await pendingPayment.save();
+    await Fine.updateOne({ _id: fineId, activePaymentId: pendingPayment._id }, { $set: { activePaymentId: null, activePaymentExpiresAt: null } });
+    return { settled: false, activePending: false };
+  }
+
+  await pendingPayment.save();
+  return { settled: false, activePending: true };
+}
+
+module.exports = { createFinePayment, getFinePaymentStatus, reconcilePendingFinePayment };
